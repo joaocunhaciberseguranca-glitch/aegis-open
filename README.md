@@ -1,5 +1,10 @@
 # `aegis-open` — Lightweight, Offline-First Security Auditor, RBVM, FIM, Memory Hunter, Behavioral NDR, GRC Dossier & Defensive MCP (`v0.9.0` — v1.0 RC)
 
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/19088/badge)](https://www.bestpractices.dev/projects/19088)
+[![CI](https://github.com/joaocunhaciberseguranca-glitch/aegis-open/actions/workflows/ci.yml/badge.svg)](https://github.com/joaocunhaciberseguranca-glitch/aegis-open/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![Python 3.11+ | Zero Dependencies](https://img.shields.io/badge/Python-3.11%2B%20%7C%20Zero%20Deps-brightgreen.svg)](#quick-start-python-311-zero-external-dependencies)
+
 > **Use only what you need:** Want to audit & harden a Windows, Linux, or macOS machine in 10 seconds? Run `audit` / `harden` — **zero dependencies, zero network, no SIEM or Suricata required**. Add **RBVM (`CVSS + EPSS + CISA KEV`)**, **Cryptographic FIM (`SHA-256`)**, **Persistence & Live Memory Hunting (`hunt`)**, **White-Box Config/IaC Auditing (`code-audit`)**, **24/7 Behavioral NDR**, **Unified GRC Executive Dossier (`report` — ISO 27001 / NIS2 / MaGMa + Offline HTML + SARIF 2.1.0)**, or the **Read-Only Privacy-Preserving Defensive MCP Server** whenever you are ready.
 
 **`aegis-open`** is a **zero-dependency, offline-first, CPU-only (`< 256 MB` RAM)** open-source cyber defense platform combining:
