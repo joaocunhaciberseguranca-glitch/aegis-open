@@ -1,0 +1,44 @@
+# Changelog
+
+All notable changes to `aegis-open` are documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
+
+## [0.9.0] - 2026-12-30 (v1.0 Release Candidate)
+### Added
+- **CycloneDX 1.5 SBOM Generator (`aegis_open/sbom.py`, `aegis-open sbom`):** Zero-dependency SBOM generation for local projects (`--project`) and monitored hosts (`--snapshot` / live) supporting EU CRA and NIS2 Art. 21(2)(d) supply-chain requirements.
+- **OpenSSF Best Practices & EU CRA Governance:** Added `SECURITY.md` (Coordinated Vulnerability Disclosure), `CHANGELOG.md`, `CONTRIBUTING.md`, and `docs/EXECUTIVE_ARCHITECTURE_CISO_BOARD.md`.
+
+## [0.8.0] - 2026-12-30
+### Added
+- **Reusable GitHub Action (`action.yml`):** Zero-dependency, shell-injection-safe composite Action for drop-in `code-audit` + SARIF 2.1.0 CI gating across any repository (dogfooded in `aegis-open` CI and deployed across the entire 5-repo Aegis defense ecosystem).
+- **Lab Validation & Benchmark Protocol (`docs/LAB_VALIDATION_AND_BENCHMARK.md`):** Low-footprint empirical validation guide.
+- **Ecosystem Architecture Mermaid Diagram** in `README.md`.
+
+## [0.7.0] - 2026-12-30
+### Added
+- **White-Box Config, IaC & Python AST Auditor (`aegis_open/code_audit.py`, `aegis-open code-audit`):** 24 offline rules covering Dockerfiles, Docker Compose, Nginx, OpenSSH `sshd_config`, GitHub Actions CI, leaked secrets, OWASP account enumeration defense, and Python AST SAST (`eval`/`exec`, `pickle`/`yaml.load`, `shell=True`, `verify=False`, SQLi, `0.0.0.0`), with line-level SARIF 2.1.0 export.
+- **Read-Only Privacy-Preserving Defensive MCP Server (`deploy/aegis_mcp_server.py` + `aegis_open/mcp_privacy.py`):** Pure-stdlib JSON-RPC 2.0 over `stdio`, strictly allowlisted read-only tools, automatic PII/hostname/IP/secret redaction enabled by default.
+
+## [0.6.0] - 2026-12-30
+### Added
+- **Unified GRC Risk Assessment Dossier (`aegis_open/grc_report.py`, `aegis-open report`):** Consolidates all 5 pillars into a Composite Resilience Score, ISO/IEC 27001:2022 + NIS2 Art. 21(2) matrix, MaGMa 4-layer maturity summary, 72h/30d/90d roadmap, XSS-safe offline HTML report, and auto-fit inline SVG defensive pivot graph.
+- **OASIS SARIF 2.1.0 Exporter (`aegis_open/sarif.py`):** Native `--out-sarif` support across `audit`, `fim`, `hunt`, `code-audit`, and `report`.
+
+## [0.5.0] - 2026-12-30
+### Added
+- **Cryptographic File Integrity Monitoring (`aegis_open/fim.py`, `aegis-open fim`):** Streaming SHA-256 baselines in SQLite WAL with `--fail-on-change` and ATT&CK Navigator export.
+- **Read-Only Persistence, Volatile Memory & Rootkit Hunter (`aegis_open/rootkit_hunt.py` + `aegis_open/memory_hunt.py`, `aegis-open hunt`):** Windows (`Run`/`RunOnce`, Scheduled Tasks, WMI `EventConsumer`, unsigned drivers, Win32 `VirtualQueryEx` private RWX memory, process masquerading, unbacked disk binaries, Office-to-shell spawns), Linux (`ld.so.preload`, writable-dir SUID, cron, `/proc/modules` vs `lsmod`, `memfd`/deleted binaries, `/proc/*/maps` RWX, `/proc` vs `ps` hidden PIDs), and macOS, with explicit privilege blind-spot disclosure.
+- Upgraded CI to Node.js 24 (`actions/checkout@v6`, `actions/setup-python@v6`).
+
+## [0.4.0] - 2026-12-30
+### Added
+- **RBVM Engine (`aegis_open/rbvm.py`):** CVSS + FIRST.org EPSS + CISA KEV + Asset Context (`P0–P3` SLAs) + opt-in `deploy/sync_threat_intel.py`.
+- **MITRE ATT&CK / DeTT&CT Navigator Exporter (`aegis_open/navigator.py`).**
+- Expanded Linux (9 checks) & macOS (7 checks) audits, hardening score-gain estimates & rollbacks, and `diff --fail-on-regression`.
+
+## [0.3.0] - 2026-12-30
+### Added
+- **Module 2 — Lightweight Behavioral NDR (`ndr_models.py`, `ndr_parsers.py`, `ndr_baseline.py`, `ndr_engine.py`):** Suricata/Wazuh/USB-DLP ingestion, Welford online baselines, 6 behavioral detectors, 24/7 `--watch` incremental mode with `logrotate` safety, `Dockerfile`, `docker-compose.yml`, and hardened `systemd` units.
+
+## [0.1.0 - 0.2.0] - 2026-12-29
+### Added
+- **Module 1 — Secure-by-Default Auditor:** Read-only Windows (21 checks), Linux, and macOS posture auditing, Hardening Index (0–100), SQLite WAL `history`, `diff`, and dry-run `harden` script generation.

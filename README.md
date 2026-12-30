@@ -1,4 +1,4 @@
-# `aegis-open` — Lightweight, Offline-First Security Auditor, RBVM, FIM, Memory Hunter, Behavioral NDR, GRC Dossier & Defensive MCP (`v0.8.0`)
+# `aegis-open` — Lightweight, Offline-First Security Auditor, RBVM, FIM, Memory Hunter, Behavioral NDR, GRC Dossier & Defensive MCP (`v0.9.0` — v1.0 RC)
 
 > **Use only what you need:** Want to audit & harden a Windows, Linux, or macOS machine in 10 seconds? Run `audit` / `harden` — **zero dependencies, zero network, no SIEM or Suricata required**. Add **RBVM (`CVSS + EPSS + CISA KEV`)**, **Cryptographic FIM (`SHA-256`)**, **Persistence & Live Memory Hunting (`hunt`)**, **White-Box Config/IaC Auditing (`code-audit`)**, **24/7 Behavioral NDR**, **Unified GRC Executive Dossier (`report` — ISO 27001 / NIS2 / MaGMa + Offline HTML + SARIF 2.1.0)**, or the **Read-Only Privacy-Preserving Defensive MCP Server** whenever you are ready.
 
@@ -102,6 +102,20 @@ Add `aegis-open` white-box security auditing (`Dockerfile`, `docker-compose`, `N
     fail-on-high: "true"
     sarif-file: "aegis-code-audit.sarif"
 ```
+
+### 10. CycloneDX 1.5 SBOM Generator (`sbom` — EU CRA & NIS2 Supply Chain)
+```powershell
+# Generate a CycloneDX 1.5 SBOM for a local project (zero third-party runtime deps for aegis-open!)
+python -m aegis_open.cli sbom --project . --out-json aegis-open.cdx.json
+
+# Or generate a host installed-software CycloneDX 1.5 SBOM
+python -m aegis_open.cli sbom --out-json host_inventory.cdx.json
+```
+
+## Documentation & Governance
+- **Board / CISO Executive Briefing & Regulatory Pathway (ISO 27001 / NIS2 / EU CRA / EUCC):** [docs/EXECUTIVE_ARCHITECTURE_CISO_BOARD.md](./docs/EXECUTIVE_ARCHITECTURE_CISO_BOARD.md)
+- **Lab Validation & Benchmark Protocol:** [docs/LAB_VALIDATION_AND_BENCHMARK.md](./docs/LAB_VALIDATION_AND_BENCHMARK.md)
+- **Security Policy (CVD) · Changelog · Contributing:** [SECURITY.md](./SECURITY.md) · [CHANGELOG.md](./CHANGELOG.md) · [CONTRIBUTING.md](./CONTRIBUTING.md)
 
 ## Open-Source Cyber Defense Ecosystem Architecture
 ```mermaid

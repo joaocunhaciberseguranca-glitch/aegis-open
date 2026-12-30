@@ -51,6 +51,7 @@ from .rootkit_hunt import (
 )
 from .rules import evaluate_snapshot
 from .sarif import build_sarif_log
+from .sbom import build_sbom_from_project, build_sbom_from_snapshot, render_sbom_terminal
 from .storage import AuditStore
 
 
@@ -625,6 +626,26 @@ def _cmd_code_audit(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_sbom(args: argparse.Namespace) -> int:
+    try:
+        if args.project:
+            sbom = build_sbom_from_project(Path(args.project))
+        else:
+            snap = load_snapshot_file(Path(args.snapshot)) if args.snapshot else collect_local_snapshot()
+            sbom = build_sbom_from_snapshot(snap)
+    except ValueError as exc:
+        sys.stderr.write(f"[ERROR] {exc}\n")
+        return 1
+
+    if args.out_json:
+        out_j = Path(args.out_json)
+        out_j.parent.mkdir(parents=True, exist_ok=True)
+        out_j.write_text(json.dumps(sbom, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    sys.stdout.write(render_sbom_terminal(sbom))
+    return 0
+
+
 def _cmd_history(args: argparse.Namespace) -> int:
     store = AuditStore(Path(args.db) if args.db else None)
     rows = store.list_reports(limit=args.limit)
@@ -763,6 +784,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_code.add_argument("--out-sarif", default=None, help="Write OASIS SARIF 2.1.0 JSON with file & line locations.")
     p_code.add_argument("--fail-on-high", action="store_true", help="Exit with code 2 if any HIGH or CRITICAL finding is detected.")
     p_code.set_defaults(func=_cmd_code_audit)
+
+    p_sbom = sub.add_parser(
+        "sbom",
+        help="Generate a zero-dependency CycloneDX 1.5 SBOM (EU CRA & NIS2 supply-chain compliance).",
+    )
+    p_sbom.add_argument("--project", default=None, help="Generate project SBOM from a local repo directory (pyproject.toml / requirements*.txt).")
+    p_sbom.add_argument("--snapshot", default=None, help="Generate host inventory SBOM from an offline snapshot JSON (defaults to local host).")
+    p_sbom.add_argument("--out-json", default=None, help="Write CycloneDX 1.5 SBOM JSON file (e.g., sbom.cdx.json).")
+    p_sbom.set_defaults(func=_cmd_sbom)
 
     p_hist = sub.add_parser("history", help="List previous audit runs from local SQLite store.")
     p_hist.add_argument("--db", default=None, help="Custom SQLite database path.")
