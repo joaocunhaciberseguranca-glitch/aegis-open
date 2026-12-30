@@ -131,7 +131,7 @@ def _detect_beaconing(events: list[NormalizedEvent]) -> list[NDRAlert]:
                     evidence_count=len(evs_sorted),
                     first_seen_utc=evs_sorted[0].timestamp_utc,
                     last_seen_utc=evs_sorted[-1].timestamp_utc,
-                    recommended_action=f"Inspect process on {src_ip} contacting {target}; validate before blocking in firewall/fortigate-ioc-portal.",
+                    recommended_action=f"Inspect process on {src_ip} contacting {target}; validate before blocking in firewall/aegis-ioc-portal.",
                     iocs=sorted({x for x in iocs if x and not is_internal_ip(x)}),
                 )
             )

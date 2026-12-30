@@ -13,7 +13,7 @@ This guide defines a **reproducible, safe, isolated laboratory validation protoc
 | **Phase 1 — Host Baseline** | Local Windows/Linux Host only (`0 VMs`) | `< 100 MB` | Validate `audit`, `harden`, `diff`, `fim`, `hunt` (Admin vs Non-Admin), `code-audit`, `report` |
 | **Phase 2 — Sensor Calibration** | 1 VM: **Ubuntu Server + Suricata + Wazuh** | `4–6 GB` | Deploy `aegis-open` systemd timer/daemon (`MemoryMax=256M`) & learn baseline (`0% FP`) |
 | **Phase 3 — Controlled Attack** | 2 VMs: **Kali Linux** → **Ubuntu Server (+ Suricata)** | `6–8 GB` | Trigger real `NDR-SCAN-01`, `NDR-BEACON-01`, `NDR-DNS-01`, `FIM`, `PERS-LNX-*`, `MEM-LNX-*` |
-| **Phase 4 — Full Defense Loop** | Local Host + Saved Lab Artifacts (`0 VMs`) | `< 150 MB` | Consolidate 5 pillars into GRC HTML Dossier + SARIF + `soc-shield` + `fortigate-ioc-portal` |
+| **Phase 4 — Full Defense Loop** | Local Host + Saved Lab Artifacts (`0 VMs`) | `< 150 MB` | Consolidate 5 pillars into GRC HTML Dossier + SARIF + `soc-shield` + `aegis-ioc-portal` |
 
 ---
 

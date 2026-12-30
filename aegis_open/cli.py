@@ -690,7 +690,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ndr.add_argument("--max-cycles", type=int, default=None, help="Optional maximum cycle count for --watch mode (useful for testing/cron).")
     p_ndr.add_argument("--out-json", default=None, help="Write full NDR report as JSON.")
     p_ndr.add_argument("--out-md", default=None, help="Write NDR report as Markdown.")
-    p_ndr.add_argument("--out-iocs", default=None, help="Export external IoCs (1 per line, ready for fortigate-ioc-portal review).")
+    p_ndr.add_argument("--out-iocs", default=None, help="Export external IoCs (1 per line, ready for aegis-ioc-portal review).")
     p_ndr.add_argument("--out-navigator", default=None, help="Export MITRE ATT&CK / DeTT&CT Navigator layer JSON.")
     p_ndr.add_argument("--db", default=None, help="Custom SQLite database path.")
     p_ndr.add_argument("--no-save", action="store_true", help="Do not read/write SQLite baseline or run history.")
