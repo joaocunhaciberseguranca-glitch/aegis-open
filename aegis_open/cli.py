@@ -19,9 +19,15 @@ from .fim import (
     render_fim_markdown,
     render_fim_terminal,
 )
+from .grc_report import (
+    build_grc_dossier,
+    render_dossier_html,
+    render_dossier_markdown,
+    render_dossier_terminal,
+)
 from .hardening import render_hardening_script, render_hardening_terminal
 from .models import AuditReport
-from .navigator import build_navigator_layer
+from .navigator import build_navigator_layer, build_navigator_layer_from_dicts
 from .ndr_baseline import NDRBaselineStore
 from .ndr_engine import analyze_ndr_events
 from .ndr_models import NDRReport
@@ -39,6 +45,7 @@ from .rootkit_hunt import (
     run_local_hunt,
 )
 from .rules import evaluate_snapshot
+from .sarif import build_sarif_log
 from .storage import AuditStore
 
 
@@ -150,6 +157,12 @@ def _cmd_audit(args: argparse.Namespace) -> int:
             layer_name=f"aegis-open Audit ({report.hostname_label})",
         )
         out_n.write_text(json.dumps(layer, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    if args.out_sarif:
+        out_s = Path(args.out_sarif)
+        out_s.parent.mkdir(parents=True, exist_ok=True)
+        sarif_doc = build_sarif_log(audit_dict=report.to_dict())
+        out_s.write_text(json.dumps(sarif_doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     sys.stdout.write(_render_terminal_report(report))
     return 0
@@ -433,6 +446,14 @@ def _cmd_fim(args: argparse.Namespace) -> int:
             )
             out_n.write_text(json.dumps(layer, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
+        if args.out_sarif:
+            out_s = Path(args.out_sarif)
+            out_s.parent.mkdir(parents=True, exist_ok=True)
+            out_s.write_text(
+                json.dumps(build_sarif_log(fim_dict=report.to_dict()), indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+
         sys.stdout.write(render_fim_terminal(report))
         if args.fail_on_change and report.changes:
             return 2
@@ -468,8 +489,102 @@ def _cmd_hunt(args: argparse.Namespace) -> int:
         )
         out_n.write_text(json.dumps(layer, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
+    if args.out_sarif:
+        out_s = Path(args.out_sarif)
+        out_s.parent.mkdir(parents=True, exist_ok=True)
+        out_s.write_text(
+            json.dumps(build_sarif_log(hunt_dict=report.to_dict()), indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+
     sys.stdout.write(render_hunt_terminal(report))
     if args.fail_on_finding and report.findings:
+        return 2
+    return 0
+
+
+def _load_optional_json(path_str: str | None, label: str) -> dict[str, object] | None:
+    if not path_str:
+        return None
+    p = Path(path_str)
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f"Unable to read {label} JSON '{p}': {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError(f"{label} JSON '{p}' must be a JSON object.")  # noqa: TRY004
+    return data
+
+
+def _cmd_report(args: argparse.Namespace) -> int:
+    try:
+        audit_d = _load_optional_json(args.audit_json, "audit")
+        rbvm_d = _load_optional_json(args.rbvm_json, "rbvm")
+        fim_d = _load_optional_json(args.fim_json, "fim")
+        hunt_d = _load_optional_json(args.hunt_json, "hunt")
+        ndr_d = _load_optional_json(args.ndr_json, "ndr")
+    except ValueError as exc:
+        sys.stderr.write(f"[ERROR] {exc}\n")
+        return 1
+
+    # If no saved JSON artifacts were provided, run a live read-only local audit + hunt automatically
+    if not any([audit_d, rbvm_d, fim_d, hunt_d, ndr_d]):
+        audit_d = evaluate_snapshot(collect_local_snapshot()).to_dict()
+        hunt_d = run_local_hunt().to_dict()
+
+    dossier = build_grc_dossier(
+        organization=args.org,
+        asset_tier=args.asset_tier,
+        internet_facing=bool(args.internet_facing),
+        handles_pii=bool(args.handles_pii),
+        audit_dict=audit_d,
+        rbvm_dict=rbvm_d,
+        fim_dict=fim_d,
+        hunt_dict=hunt_d,
+        ndr_dict=ndr_d,
+    )
+
+    if args.out_html:
+        out_h = Path(args.out_html)
+        out_h.parent.mkdir(parents=True, exist_ok=True)
+        out_h.write_text(render_dossier_html(dossier), encoding="utf-8")
+
+    if args.out_md:
+        out_m = Path(args.out_md)
+        out_m.parent.mkdir(parents=True, exist_ok=True)
+        out_m.write_text(render_dossier_markdown(dossier), encoding="utf-8")
+
+    if args.out_json:
+        out_j = Path(args.out_json)
+        out_j.parent.mkdir(parents=True, exist_ok=True)
+        out_j.write_text(json.dumps(dossier.to_dict(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    if args.out_sarif:
+        out_s = Path(args.out_sarif)
+        out_s.parent.mkdir(parents=True, exist_ok=True)
+        sarif_doc = build_sarif_log(
+            audit_dict=audit_d,
+            rbvm_dict=rbvm_d,
+            fim_dict=fim_d,
+            hunt_dict=hunt_d,
+            ndr_dict=ndr_d,
+        )
+        out_s.write_text(json.dumps(sarif_doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    if args.out_navigator:
+        out_n = Path(args.out_navigator)
+        out_n.parent.mkdir(parents=True, exist_ok=True)
+        layer = build_navigator_layer_from_dicts(
+            audit_dict=audit_d,
+            ndr_dict=ndr_d,
+            fim_dict=fim_d,
+            hunt_dict=hunt_d,
+            layer_name=f"aegis-open Unified Layer ({dossier.hostname_label})",
+        )
+        out_n.write_text(json.dumps(layer, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    sys.stdout.write(render_dossier_terminal(dossier))
+    if args.fail_on_critical and dossier.risk_level == "CRITICAL":
         return 2
     return 0
 
@@ -502,6 +617,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_audit.add_argument("--out-json", default=None, help="Write full audit report as JSON.")
     p_audit.add_argument("--out-md", default=None, help="Write audit report as Markdown.")
     p_audit.add_argument("--out-navigator", default=None, help="Export MITRE ATT&CK / DeTT&CT Navigator layer JSON.")
+    p_audit.add_argument("--out-sarif", default=None, help="Export findings as OASIS SARIF 2.1.0 JSON (GitHub Code Scanning).")
     p_audit.add_argument("--db", default=None, help="Custom SQLite database path.")
     p_audit.add_argument("--no-save", action="store_true", help="Do not persist this run in SQLite.")
     p_audit.set_defaults(func=_cmd_audit)
@@ -562,6 +678,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_fim_check.add_argument("--out-json", default=None, help="Write FIM drift report as JSON.")
     p_fim_check.add_argument("--out-md", default=None, help="Write FIM drift report as Markdown.")
     p_fim_check.add_argument("--out-navigator", default=None, help="Export MITRE ATT&CK Navigator layer JSON.")
+    p_fim_check.add_argument("--out-sarif", default=None, help="Export FIM drift as OASIS SARIF 2.1.0 JSON.")
     p_fim_check.add_argument("--fail-on-change", action="store_true", help="Exit with code 2 if any change is detected.")
     p_fim_check.set_defaults(func=_cmd_fim)
 
@@ -574,8 +691,30 @@ def build_parser() -> argparse.ArgumentParser:
     p_hunt.add_argument("--out-json", default=None, help="Write hunt report as JSON.")
     p_hunt.add_argument("--out-md", default=None, help="Write hunt report as Markdown.")
     p_hunt.add_argument("--out-navigator", default=None, help="Export MITRE ATT&CK Navigator layer JSON.")
+    p_hunt.add_argument("--out-sarif", default=None, help="Export hunt findings as OASIS SARIF 2.1.0 JSON.")
     p_hunt.add_argument("--fail-on-finding", action="store_true", help="Exit with code 2 if any persistence/rootkit indicator is found.")
     p_hunt.set_defaults(func=_cmd_hunt)
+
+    p_rep = sub.add_parser(
+        "report",
+        help="Build unified GRC Risk Assessment Dossier (ISO 27001, NIS2, MaGMa), offline HTML report & SARIF 2.1.0.",
+    )
+    p_rep.add_argument("--org", default="Local Organization", help="Organization or municipality name for the executive dossier.")
+    p_rep.add_argument("--asset-tier", choices=["workstation", "server", "tier0"], default="workstation", help="Asset criticality tier.")
+    p_rep.add_argument("--internet-facing", action="store_true", help="Mark asset as internet-exposed.")
+    p_rep.add_argument("--handles-pii", action="store_true", help="Mark asset as processing GDPR/personal data.")
+    p_rep.add_argument("--audit-json", default=None, help="Optional saved audit JSON report.")
+    p_rep.add_argument("--rbvm-json", default=None, help="Optional saved RBVM JSON report.")
+    p_rep.add_argument("--fim-json", default=None, help="Optional saved FIM JSON report.")
+    p_rep.add_argument("--hunt-json", default=None, help="Optional saved hunt JSON report.")
+    p_rep.add_argument("--ndr-json", default=None, help="Optional saved NDR JSON report.")
+    p_rep.add_argument("--out-html", default=None, help="Write self-contained offline HTML executive dossier (zero external JS).")
+    p_rep.add_argument("--out-md", default=None, help="Write Markdown executive dossier.")
+    p_rep.add_argument("--out-json", default=None, help="Write structured GRC dossier JSON.")
+    p_rep.add_argument("--out-sarif", default=None, help="Write consolidated OASIS SARIF 2.1.0 JSON across all pillars.")
+    p_rep.add_argument("--out-navigator", default=None, help="Write unified MITRE ATT&CK Navigator JSON layer across all pillars.")
+    p_rep.add_argument("--fail-on-critical", action="store_true", help="Exit with code 2 if overall GRC risk level is CRITICAL.")
+    p_rep.set_defaults(func=_cmd_report)
 
     p_hist = sub.add_parser("history", help="List previous audit runs from local SQLite store.")
     p_hist.add_argument("--db", default=None, help="Custom SQLite database path.")

@@ -1,6 +1,6 @@
-# `aegis-open` — Lightweight, Offline-First Security Auditor, RBVM, FIM, Rootkit Hunter & Behavioral NDR (`v0.5.0`)
+# `aegis-open` — Lightweight, Offline-First Security Auditor, RBVM, FIM, Memory Hunter, Behavioral NDR & GRC Dossier (`v0.6.0`)
 
-> **Use only what you need:** Want to audit & harden a Windows, Linux, or macOS machine in 10 seconds? Run `audit` / `harden` — **zero dependencies, zero network, no SIEM or Suricata required**. Add **RBVM (`CVSS + EPSS + CISA KEV`)**, **Cryptographic FIM (`SHA-256`)**, **Persistence & Rootkit Hunting (`hunt`)**, **MITRE ATT&CK Navigator export**, or **24/7 Behavioral NDR** whenever you are ready.
+> **Use only what you need:** Want to audit & harden a Windows, Linux, or macOS machine in 10 seconds? Run `audit` / `harden` — **zero dependencies, zero network, no SIEM or Suricata required**. Add **RBVM (`CVSS + EPSS + CISA KEV`)**, **Cryptographic FIM (`SHA-256`)**, **Persistence & Live Memory Hunting (`hunt`)**, **24/7 Behavioral NDR**, or a **Unified GRC Executive Dossier (`report` — ISO 27001 / NIS2 / MaGMa + Offline HTML + SARIF 2.1.0)** whenever you are ready.
 
 **`aegis-open`** is a **zero-dependency, offline-first, CPU-only (`< 256 MB` RAM)** open-source cyber defense platform combining:
 1. **Module 1 — Secure-by-Default Auditor ("Lynis for Windows, Linux & macOS"):** read-only audits (21 Windows + 9 Linux + 7 macOS checks), 0–100 Hardening Index, prioritized dry-run hardening scripts (`.ps1`/`.sh`) with **estimated index gain (`+X pts`) & rollback commands**, posture `diff --fail-on-regression`, and **MITRE ATT&CK / DeTT&CT Navigator JSON export** (`--out-navigator`).
@@ -8,6 +8,7 @@
 3. **Cryptographic File Integrity Monitoring (`fim`):** streaming `SHA-256` baselines (64 KB chunked, $O(1)$ RAM) stored in SQLite WAL; detects `MODIFIED` (`T1554`), `ADDED` (`T1105`), `DELETED` (`T1070.004`), and `PERMISSIONS_CHANGED` (`T1222`) with `--fail-on-change` and Navigator export.
 4. **Read-Only Persistence, Volatile Memory & Rootkit Anomaly Hunter (`hunt`):** inspects Windows (`Run`/`RunOnce`, Scheduled Tasks, permanent WMI EventConsumers, unsigned drivers, Win32 `VirtualQueryEx` private RWX memory, critical process masquerading, deleted/unbacked disk binaries, live suspicious commands/Office-to-shell spawns), Linux (`/etc/ld.so.preload`, writable-dir SUID binaries, malicious cron, `/proc/modules` vs `lsmod` cross-view, `/proc/<pid>/exe` `memfd`/deleted fileless execution, `/proc/<pid>/maps` anonymous `rwxp`, `/proc` vs `ps` hidden PIDs), macOS (`LaunchAgents`/`LaunchDaemons`, SUID, live commands), and offline snapshots. **Explicitly reports privilege blind spots** (`Access Denied` / protected PPL processes) and follows strict forensic principles: user-space scans cannot read Ring-0/PPL memory (use WinPmem/LiME + Volatility 3), and suspected kernel rootkits must be isolated and rebuilt cleanly.
 5. **Module 2 — Lightweight Behavioral NDR & Cross-Source Correlator:** ingests **Suricata (`eve.json`)**, **Wazuh (`alerts.json`)**, and **Endpoint USB DLP (`dlp_events.json`)**, learns per-host behavioral baselines in **SQLite WAL** (Welford online mean/stddev + known external destinations), detects C2 beaconing, anomalous outbound exfiltration, DNS tunneling/DGA (Shannon entropy), rare external destinations, internal port/host sweeps, and multi-source kill-chain correlation — with 24/7 `--watch` incremental mode, `logrotate` safety, and IoC export for `fortigate-ioc-portal`.
+6. **Module 3 — Unified GRC Risk Assessment Dossier & SARIF 2.1.0 (`report`):** consolidates all 5 pillars into an **ISO/IEC 27001:2022 + NIS2 Art. 21(2) readiness matrix**, **MaGMa 4-layer use-case maturity table**, prioritized 72h/30d/90d remediation roadmap, **self-contained offline HTML executive report** (with inline SVG defensive pivot graph, zero external JS/CSS), unified **MITRE ATT&CK Navigator** layer, and **OASIS SARIF 2.1.0** (`--out-sarif`, ready for GitHub Code Scanning).
 
 > **Honest Disclaimer:** `aegis-open` is a lightweight open-source defense tool. Audits and hunts are strictly read-only, hardening scripts are dry-run by default, NDR IoC blocking requires human approval, and the software does not by itself certify GDPR, NIS2, or ISO/IEC 27001 compliance.
 
@@ -66,6 +67,15 @@ python -m aegis_open.cli ndr --input samples/ndr_attack_suricata.jsonl samples/n
 
 # 3. Production 24/7 incremental watch mode (tracks byte offsets in SQLite & survives logrotate)
 python -m aegis_open.cli ndr --input /var/log/suricata/eve.json /var/ossec/logs/alerts/alerts.json --watch --interval 60 --out-iocs /var/lib/aegis-open/latest_iocs.txt
+```
+
+### 6. Unified GRC Executive Dossier & SARIF 2.1.0 (`report`)
+```powershell
+# Quick one-command live assessment (runs read-only audit + memory/persistence hunt -> offline HTML + SARIF)
+python -m aegis_open.cli report --org "My Organization" --asset-tier server --handles-pii --out-html executive_dossier.html --out-sarif aegis.sarif
+
+# Or consolidate saved JSON artifacts across all 5 pillars (audit + rbvm + fim + hunt + ndr)
+python -m aegis_open.cli report --org "My Organization" --audit-json audit.json --rbvm-json rbvm.json --fim-json fim.json --hunt-json hunt.json --ndr-json ndr.json --out-html executive_dossier.html --out-md dossier.md --out-sarif aegis.sarif --out-navigator unified_layer.json --fail-on-critical
 ```
 
 ## Production 24/7 Deployment (On-Prem Network Monitoring)

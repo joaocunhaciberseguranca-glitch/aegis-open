@@ -1,3 +1,3 @@
-"""aegis-open: Lightweight, offline-first Secure-by-Default auditor, RBVM, FIM, hunter & behavioral NDR."""
+"""aegis-open: Lightweight, offline-first Secure-by-Default auditor, RBVM, FIM, hunter, NDR & GRC dossier."""
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"
