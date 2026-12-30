@@ -1,0 +1,68 @@
+name: "aegis-open Security Audit"
+description: "Zero-dependency, offline-first white-box Config, IaC, Secrets & Python AST security auditor with SARIF 2.1.0 output."
+author: "João Cunha"
+
+branding:
+  icon: "shield"
+  color: "blue"
+
+inputs:
+  path:
+    description: "Target directory or file inside the workspace to audit (read-only)."
+    required: false
+    default: "."
+  fail-on-high:
+    description: "Fail the workflow step (exit code 2) if any HIGH or CRITICAL finding is detected ('true' or 'false')."
+    required: false
+    default: "true"
+  sarif-file:
+    description: "Optional output path for OASIS SARIF 2.1.0 JSON report (ready for GitHub Code Scanning)."
+    required: false
+    default: ""
+  json-file:
+    description: "Optional output path for structured JSON audit report."
+    required: false
+    default: ""
+  max-files:
+    description: "Maximum number of text files to scan."
+    required: false
+    default: "2000"
+
+outputs:
+  sarif-file:
+    description: "Path to the generated SARIF 2.1.0 file (if requested)."
+    value: ${{ steps.aegis-run.outputs.sarif_file }}
+  exit-code:
+    description: "Exit code returned by aegis-open (0 = clean/ok, 2 = high/critical findings)."
+    value: ${{ steps.aegis-run.outputs.exit_code }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Run aegis-open code-audit (zero-dependency stdlib)
+      id: aegis-run
+      shell: bash
+      env:
+        AEGIS_ACTION_PATH: ${{ github.action_path }}
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_FAIL_ON_HIGH: ${{ inputs.fail-on-high }}
+        INPUT_SARIF_FILE: ${{ inputs.sarif-file }}
+        INPUT_JSON_FILE: ${{ inputs.json-file }}
+        INPUT_MAX_FILES: ${{ inputs.max-files }}
+      run: |
+        set +e
+        CMD=(python3 -m aegis_open.cli code-audit --path "$INPUT_PATH" --max-files "$INPUT_MAX_FILES")
+        if [ -n "$INPUT_SARIF_FILE" ]; then
+          CMD+=(--out-sarif "$INPUT_SARIF_FILE")
+        fi
+        if [ -n "$INPUT_JSON_FILE" ]; then
+          CMD+=(--out-json "$INPUT_JSON_FILE")
+        fi
+        if [ "$INPUT_FAIL_ON_HIGH" = "true" ]; then
+          CMD+=(--fail-on-high)
+        fi
+        PYTHONPATH="$AEGIS_ACTION_PATH:${PYTHONPATH:-}" "${CMD[@]}"
+        RC=$?
+        echo "exit_code=$RC" >> "$GITHUB_OUTPUT"
+        echo "sarif_file=$INPUT_SARIF_FILE" >> "$GITHUB_OUTPUT"
+        exit "$RC"

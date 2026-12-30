@@ -1,4 +1,4 @@
-# `aegis-open` — Lightweight, Offline-First Security Auditor, RBVM, FIM, Memory Hunter, Behavioral NDR, GRC Dossier & Defensive MCP (`v0.7.0`)
+# `aegis-open` — Lightweight, Offline-First Security Auditor, RBVM, FIM, Memory Hunter, Behavioral NDR, GRC Dossier & Defensive MCP (`v0.8.0`)
 
 > **Use only what you need:** Want to audit & harden a Windows, Linux, or macOS machine in 10 seconds? Run `audit` / `harden` — **zero dependencies, zero network, no SIEM or Suricata required**. Add **RBVM (`CVSS + EPSS + CISA KEV`)**, **Cryptographic FIM (`SHA-256`)**, **Persistence & Live Memory Hunting (`hunt`)**, **White-Box Config/IaC Auditing (`code-audit`)**, **24/7 Behavioral NDR**, **Unified GRC Executive Dossier (`report` — ISO 27001 / NIS2 / MaGMa + Offline HTML + SARIF 2.1.0)**, or the **Read-Only Privacy-Preserving Defensive MCP Server** whenever you are ready.
 
@@ -91,6 +91,29 @@ Connect Claude Desktop, Cursor, Antigravity, or a local Ollama MCP client to `ae
 # Standalone stdio JSON-RPC 2.0 MCP server (see deploy/mcp_config_example.json)
 python deploy/aegis_mcp_server.py
 ```
+
+### 9. Reusable GitHub Action (Drop-In DevSecOps CI Gate + SARIF 2.1.0)
+Add `aegis-open` white-box security auditing (`Dockerfile`, `docker-compose`, `Nginx`, `SSH`, CI workflows, secrets & Python AST SAST) to **any GitHub repository** in 6 lines — zero `pip install`, zero external network calls:
+```yaml
+- name: Run aegis-open Security Audit
+  uses: joaocunhaciberseguranca-glitch/aegis-open@main
+  with:
+    path: "."
+    fail-on-high: "true"
+    sarif-file: "aegis-code-audit.sarif"
+```
+
+## Open-Source Cyber Defense Ecosystem Architecture
+```mermaid
+flowchart LR
+  SYS["sysmon-wazuh-lab (Endpoint Telemetry)"] --> AEGIS["aegis-open (Audit + RBVM + FIM + Memory Hunt + NDR + GRC/SARIF + MCP)"]
+  DLP["endpoint-usb-dlp (USB DLP NDJSON)"] --> AEGIS
+  SUR["Suricata eve.json (SPAN / Mirror)"] --> AEGIS
+  AEGIS -->|"Privacy-Preserving Sanitization"| SHIELD["soc-shield (AES-GCM Vault & PII Masking for AI)"]
+  AEGIS -->|"Extracted IoCs (Human-in-the-Loop)"| FGT["fortigate-ioc-portal (Hardened Firewall Blocking)"]
+```
+
+See [docs/LAB_VALIDATION_AND_BENCHMARK.md](./docs/LAB_VALIDATION_AND_BENCHMARK.md) for the **low-footprint lab validation & benchmark protocol** (host-only + optional Ubuntu/Suricata + Kali VMs).
 
 ## Production 24/7 Deployment (On-Prem Network Monitoring)
 Like commercial NDR appliances, connect a **Switch SPAN / Port Mirror** to a Linux host running **Suricata** (`eve.json`), and run `aegis-open ndr --watch` continuously:

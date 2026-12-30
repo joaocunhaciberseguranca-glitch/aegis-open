@@ -31,3 +31,11 @@ jobs:
           pip install bandit ruff
           python -m bandit -r aegis_open deploy -ll
           ruff check .
+
+      - name: Dogfood reusable aegis-open GitHub Action (SARIF 2.1.0)
+        if: matrix.python-version == '3.13'
+        uses: ./
+        with:
+          path: "."
+          fail-on-high: "true"
+          sarif-file: "aegis-dogfood.sarif"
