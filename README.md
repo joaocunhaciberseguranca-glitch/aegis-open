@@ -1,13 +1,15 @@
-# `aegis-open` — Lightweight, Offline-First Security Auditor, RBVM & Behavioral NDR (`v0.4.0`)
+# `aegis-open` — Lightweight, Offline-First Security Auditor, RBVM, FIM, Rootkit Hunter & Behavioral NDR (`v0.5.0`)
 
-> **Use only what you need:** Want to audit & harden a Windows, Linux, or macOS machine in 10 seconds? Run `audit` / `harden` — **zero dependencies, zero network, no SIEM or Suricata required**. Add **RBVM (`CVSS + EPSS + CISA KEV`)**, **MITRE ATT&CK Navigator export**, or **24/7 Behavioral NDR** whenever you are ready.
+> **Use only what you need:** Want to audit & harden a Windows, Linux, or macOS machine in 10 seconds? Run `audit` / `harden` — **zero dependencies, zero network, no SIEM or Suricata required**. Add **RBVM (`CVSS + EPSS + CISA KEV`)**, **Cryptographic FIM (`SHA-256`)**, **Persistence & Rootkit Hunting (`hunt`)**, **MITRE ATT&CK Navigator export**, or **24/7 Behavioral NDR** whenever you are ready.
 
 **`aegis-open`** is a **zero-dependency, offline-first, CPU-only (`< 256 MB` RAM)** open-source cyber defense platform combining:
 1. **Module 1 — Secure-by-Default Auditor ("Lynis for Windows, Linux & macOS"):** read-only audits (21 Windows + 9 Linux + 7 macOS checks), 0–100 Hardening Index, prioritized dry-run hardening scripts (`.ps1`/`.sh`) with **estimated index gain (`+X pts`) & rollback commands**, posture `diff --fail-on-regression`, and **MITRE ATT&CK / DeTT&CT Navigator JSON export** (`--out-navigator`).
 2. **RBVM Engine (`rbvm`):** combines **CVSS + FIRST.org EPSS + CISA KEV + Asset Context** (`workstation` / `server` / `tier0`, `--internet-facing`, `--handles-pii`) into transparent `P0–P3` SLAs from a local cache (with opt-in public feed sync via `deploy/sync_threat_intel.py`).
-3. **Module 2 — Lightweight Behavioral NDR & Cross-Source Correlator:** ingests **Suricata (`eve.json`)**, **Wazuh (`alerts.json`)**, and **Endpoint USB DLP (`dlp_events.json`)**, learns per-host behavioral baselines in **SQLite WAL** (Welford online mean/stddev + known external destinations), detects C2 beaconing, anomalous outbound exfiltration, DNS tunneling/DGA (Shannon entropy), rare external destinations, internal port/host sweeps, and multi-source kill-chain correlation — with 24/7 `--watch` incremental mode, `logrotate` safety, and IoC export for `fortigate-ioc-portal`.
+3. **Cryptographic File Integrity Monitoring (`fim`):** streaming `SHA-256` baselines (64 KB chunked, $O(1)$ RAM) stored in SQLite WAL; detects `MODIFIED` (`T1554`), `ADDED` (`T1105`), `DELETED` (`T1070.004`), and `PERMISSIONS_CHANGED` (`T1222`) with `--fail-on-change` and Navigator export.
+4. **Read-Only Persistence, Volatile Memory & Rootkit Anomaly Hunter (`hunt`):** inspects Windows (`Run`/`RunOnce`, Scheduled Tasks, permanent WMI EventConsumers, unsigned drivers, Win32 `VirtualQueryEx` private RWX memory, critical process masquerading, deleted/unbacked disk binaries, live suspicious commands/Office-to-shell spawns), Linux (`/etc/ld.so.preload`, writable-dir SUID binaries, malicious cron, `/proc/modules` vs `lsmod` cross-view, `/proc/<pid>/exe` `memfd`/deleted fileless execution, `/proc/<pid>/maps` anonymous `rwxp`, `/proc` vs `ps` hidden PIDs), macOS (`LaunchAgents`/`LaunchDaemons`, SUID, live commands), and offline snapshots. **Explicitly reports privilege blind spots** (`Access Denied` / protected PPL processes) and follows strict forensic principles: user-space scans cannot read Ring-0/PPL memory (use WinPmem/LiME + Volatility 3), and suspected kernel rootkits must be isolated and rebuilt cleanly.
+5. **Module 2 — Lightweight Behavioral NDR & Cross-Source Correlator:** ingests **Suricata (`eve.json`)**, **Wazuh (`alerts.json`)**, and **Endpoint USB DLP (`dlp_events.json`)**, learns per-host behavioral baselines in **SQLite WAL** (Welford online mean/stddev + known external destinations), detects C2 beaconing, anomalous outbound exfiltration, DNS tunneling/DGA (Shannon entropy), rare external destinations, internal port/host sweeps, and multi-source kill-chain correlation — with 24/7 `--watch` incremental mode, `logrotate` safety, and IoC export for `fortigate-ioc-portal`.
 
-> **Honest Disclaimer:** `aegis-open` is a lightweight open-source defense tool. Audits are strictly read-only, hardening scripts are dry-run by default, NDR IoC blocking requires human approval, and the software does not by itself certify GDPR, NIS2, or ISO/IEC 27001 compliance.
+> **Honest Disclaimer:** `aegis-open` is a lightweight open-source defense tool. Audits and hunts are strictly read-only, hardening scripts are dry-run by default, NDR IoC blocking requires human approval, and the software does not by itself certify GDPR, NIS2, or ISO/IEC 27001 compliance.
 
 ## Quick Start (Python 3.11+, Zero External Dependencies)
 
@@ -33,7 +35,28 @@ python -m aegis_open.cli rbvm --intel-cache samples/sample_intel_cache.json --as
 python deploy/sync_threat_intel.py --base-cache samples/sample_intel_cache.json --out intel_cache.json
 ```
 
-### 3. Lightweight Behavioral NDR (`ndr`)
+### 3. Cryptographic File Integrity Monitoring (`fim`)
+```powershell
+# 1. Create a named SHA-256 cryptographic baseline in SQLite WAL
+python -m aegis_open.cli fim init --name critical-configs --paths C:\Windows\System32\drivers\etc
+
+# 2. Verify integrity & fail with exit code 2 if any file was modified, added, or deleted
+python -m aegis_open.cli fim check --name critical-configs --out-md fim_report.md --out-navigator fim_layer.json --fail-on-change
+
+# 3. List stored baselines
+python -m aegis_open.cli fim list
+```
+
+### 4. Persistence & Rootkit Anomaly Hunter (`hunt`)
+```powershell
+# Run read-only local persistence & rootkit hunt on Windows, Linux, or macOS
+python -m aegis_open.cli hunt --out-md hunt_report.md --out-navigator hunt_layer.json
+
+# Or evaluate an offline forensic snapshot (returns exit code 2 with --fail-on-finding)
+python -m aegis_open.cli hunt --snapshot samples/sample_hunt_linux_rootkit.json --fail-on-finding
+```
+
+### 5. Lightweight Behavioral NDR (`ndr`)
 ```powershell
 # 1. Learn normal host baseline into SQLite (destinations + Welford outbound volume)
 python -m aegis_open.cli ndr --input samples/ndr_baseline_normal.jsonl --learn
@@ -59,7 +82,30 @@ Like commercial NDR appliances, connect a **Switch SPAN / Port Mirror** to a Lin
 python -m unittest discover -s tests -v
 ```
 
-## Module 2 Behavioral NDR Detectors (`v0.3.0`)
+## Persistence, Volatile Memory & Rootkit Hunt Rules (`v0.5.0`)
+| Rule ID | OS | Detection | MITRE |
+|---|---|---|---|
+| `PERS-WIN-RUN` | Windows | Suspicious `Run`/`RunOnce` startup commands | `T1547.001` |
+| `PERS-WIN-TASK` | Windows | Non-Microsoft Scheduled Tasks invoking LOLBins/Temp paths | `T1053.005` |
+| `PERS-WIN-WMI` | Windows | Permanent WMI `EventConsumer` fileless persistence | `T1546.003` |
+| `PERS-WIN-DRV` | Windows | Unsigned kernel/system drivers (BYOVD / rootkit risk) | `T1014` |
+| `MEM-WIN-RWX` | Windows | Unbacked private `PAGE_EXECUTE_READWRITE` memory via `VirtualQueryEx` | `T1055` |
+| `MEM-WIN-MASQ` | Windows | Critical Windows system process masquerading outside `System32` | `T1036.005` |
+| `MEM-WIN-UNBACKED` | Windows | Running process whose disk binary was deleted (process ghosting) | `T1055.012` |
+| `MEM-WIN-CMD` | Windows | Suspicious live command lines & Office/PDF → shell spawns | `T1059` |
+| `PERS-LNX-PRELOAD` | Linux | `/etc/ld.so.preload` user-space library hijacking | `T1574.006` |
+| `PERS-LNX-SUID` | Linux | Anomalous SUID executables in `/tmp`, `/var/tmp`, `/dev/shm` | `T1548.001` |
+| `PERS-LNX-CRON` | Linux | Suspicious remote download/exec patterns in `cron` | `T1053.003` |
+| `PERS-LNX-LKM` | Linux | `/proc/modules` vs `lsmod` kernel module cross-view mismatch | `T1014` |
+| `MEM-LNX-MEMFD` | Linux | Fileless `memfd_create` or `(deleted)` binary executing in RAM | `T1620` |
+| `MEM-LNX-RWX` | Linux | Anonymous `rwxp` memory regions in `/proc/<pid>/maps` | `T1055` |
+| `MEM-LNX-HIDDEN` | Linux | Hidden process cross-view mismatch (`/proc` vs `ps`) | `T1014` |
+| `MEM-LNX-CMD` | Linux | Suspicious live in-memory command line | `T1059` |
+| `PERS-MAC-LAUNCH` | macOS | Suspicious `LaunchAgents`/`LaunchDaemons` plists | `T1543.001` |
+| `PERS-MAC-SUID` | macOS | Anomalous SUID executables in `/tmp` or `/var/tmp` | `T1548.001` |
+| `MEM-MAC-CMD` | macOS | Suspicious live in-memory command line | `T1059` |
+
+## Module 2 Behavioral NDR Detectors (`v0.3.0+`)
 | Rule ID | Detection | Technique |
 |---|---|---|
 | `NDR-BEACON-01` | Periodic C2 beaconing (low inter-arrival CV $\le 0.25$) | `T1071` |
@@ -69,10 +115,10 @@ python -m unittest discover -s tests -v
 | `NDR-SCAN-01` | Internal lateral port sweep ($\ge 8$ ports) or host sweep ($\ge 5$ hosts) in 300s | `T1046` |
 | `NDR-CORR-01` | Cross-source kill-chain correlation (Suricata + Wazuh + DLP on same entity) | `T1041` |
 
-## Module 1 Audit Checks (`v0.2.0+`)
+## Module 1 Audit Checks (`v0.4.0+`)
 - **Windows (20 OS checks + software baseline):** Defender Real-Time Protection, Defender ASR Rules, Windows Firewall (Domain/Private/Public), SMBv1 disabled, Non-Default SMB Shares, Exposed `0.0.0.0` TCP Listeners, RDP + NLA, UAC (`EnableLUA`), PowerShell ExecutionPolicy, PowerShell Script Block Logging (Event ID 4104), Command-Line Process Auditing (Event ID 4688), Sysmon telemetry, LLMNR disabled, WDigest cleartext disabled, LSA Protection (`RunAsPPL`), Built-in Guest disabled, Local Administrators count, Startup Persistence (`Run`/`RunOnce`) review, BitLocker, and Installed Software Inventory (`Uninstall` Registry).
-- **Linux (5 checks):** SSH `PermitRootLogin`, SSH `PasswordAuthentication`, Host Firewall (`ufw`), `/etc/shadow` permissions, exposed `0.0.0.0` listeners.
-- **macOS (5 checks):** FileVault disk encryption, Application Firewall (`socketfilterfw`), System Integrity Protection (`csrutil`), Gatekeeper (`spctl`), Remote Login (SSH).
+- **Linux (9 checks):** SSH `PermitRootLogin`, SSH `PasswordAuthentication`, Host Firewall (`ufw`), `/etc/shadow` permissions, exposed `0.0.0.0` listeners, ASLR (`randomize_va_space`), `ptrace_scope`, `unattended-upgrades`, and `auditd` status.
+- **macOS (7 checks):** FileVault disk encryption, Application Firewall (`socketfilterfw`), System Integrity Protection (`csrutil`), Gatekeeper (`spctl`), Remote Login (SSH), Firewall Stealth Mode, and Automatic Software Updates.
 - **Cross-Platform Offline Baseline + MITRE ATT&CK:** Maps findings to **CIS Controls**, **ISO/IEC 27001:2022**, **NIS2**, and **MITRE ATT&CK** without network access.
 
 ## License

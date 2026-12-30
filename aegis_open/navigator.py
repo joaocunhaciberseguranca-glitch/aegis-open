@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from .fim import FIMReport
 from .models import AuditReport
 from .ndr_models import NDRReport
+from .rootkit_hunt import HuntReport
 
 COLOR_RED = "#e74c3c"     # Active WARNING or HIGH/CRITICAL NDR alert
 COLOR_YELLOW = "#f1c40f"  # Pending SUGGESTION or MEDIUM NDR alert
@@ -15,6 +17,8 @@ COLOR_GREEN = "#2ecc71"   # Verified PASS control with no open alert
 def build_navigator_layer(
     audit_report: AuditReport | None = None,
     ndr_report: NDRReport | None = None,
+    fim_report: FIMReport | None = None,
+    hunt_report: HuntReport | None = None,
     layer_name: str = "aegis-open Empirical Coverage & Risk Layer",
 ) -> dict[str, Any]:
     """Build a MITRE ATT&CK Navigator v4.5 compatible Enterprise layer from real findings."""
@@ -60,6 +64,24 @@ def build_navigator_layer(
                 _update(a.mitre, 5, COLOR_RED, f"[{a.rule_id}] NDR {a.severity.upper()} ({a.risk_score}/100): {a.title}")
             else:
                 _update(a.mitre, 3, COLOR_YELLOW, f"[{a.rule_id}] NDR {a.severity.upper()} ({a.risk_score}/100): {a.title}")
+
+    if fim_report is not None:
+        for c in fim_report.changes:
+            if not c.mitre:
+                continue
+            if c.severity in {"critical", "high"}:
+                _update(c.mitre, 5, COLOR_RED, f"[FIM:{c.change_type}] {c.severity.upper()}: {c.path}")
+            else:
+                _update(c.mitre, 3, COLOR_YELLOW, f"[FIM:{c.change_type}] {c.severity.upper()}: {c.path}")
+
+    if hunt_report is not None:
+        for hf in hunt_report.findings:
+            if not hf.mitre:
+                continue
+            if hf.severity in {"critical", "high"}:
+                _update(hf.mitre, 5, COLOR_RED, f"[{hf.rule_id}] HUNT {hf.severity.upper()}: {hf.title}")
+            else:
+                _update(hf.mitre, 3, COLOR_YELLOW, f"[{hf.rule_id}] HUNT {hf.severity.upper()}: {hf.title}")
 
     return {
         "name": layer_name,

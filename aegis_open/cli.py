@@ -12,6 +12,13 @@ from pathlib import Path
 from . import __version__
 from .collectors import collect_local_snapshot, load_snapshot_file
 from .diff import diff_reports, render_diff_terminal
+from .fim import (
+    FIMStore,
+    check_fim_baseline,
+    init_fim_baseline,
+    render_fim_markdown,
+    render_fim_terminal,
+)
 from .hardening import render_hardening_script, render_hardening_terminal
 from .models import AuditReport
 from .navigator import build_navigator_layer
@@ -24,6 +31,12 @@ from .rbvm import (
     load_intel_cache,
     prioritize_packages,
     render_rbvm_terminal,
+)
+from .rootkit_hunt import (
+    load_hunt_snapshot,
+    render_hunt_markdown,
+    render_hunt_terminal,
+    run_local_hunt,
 )
 from .rules import evaluate_snapshot
 from .storage import AuditStore
@@ -372,6 +385,95 @@ def _cmd_ndr(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_fim(args: argparse.Namespace) -> int:
+    store = FIMStore(Path(args.db) if args.db else None)
+    action = args.fim_action
+
+    if action == "list":
+        rows = store.list_baselines()
+        if not rows:
+            sys.stdout.write("No FIM baselines recorded yet.\n")
+            return 0
+        for r in rows:
+            sys.stdout.write(
+                f"- {r['baseline_name']} | created={r['created_utc']} | files={r['file_count']} | roots={r['roots_json']}\n"
+            )
+        return 0
+
+    if action == "init":
+        targets = [Path(p) for p in args.paths]
+        report = init_fim_baseline(args.name, targets, store, max_files=args.max_files)
+        sys.stdout.write(render_fim_terminal(report))
+        return 0
+
+    if action == "check":
+        override = [Path(p) for p in args.paths] if args.paths else None
+        try:
+            report = check_fim_baseline(args.name, store, override_targets=override, max_files=args.max_files)
+        except ValueError as exc:
+            sys.stderr.write(f"[ERROR] {exc}\n")
+            return 1
+
+        if args.out_json:
+            out_j = Path(args.out_json)
+            out_j.parent.mkdir(parents=True, exist_ok=True)
+            out_j.write_text(json.dumps(report.to_dict(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+        if args.out_md:
+            out_m = Path(args.out_md)
+            out_m.parent.mkdir(parents=True, exist_ok=True)
+            out_m.write_text(render_fim_markdown(report), encoding="utf-8")
+
+        if args.out_navigator:
+            out_n = Path(args.out_navigator)
+            out_n.parent.mkdir(parents=True, exist_ok=True)
+            layer = build_navigator_layer(
+                fim_report=report,
+                layer_name=f"aegis-open FIM ({report.baseline_name})",
+            )
+            out_n.write_text(json.dumps(layer, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+        sys.stdout.write(render_fim_terminal(report))
+        if args.fail_on_change and report.changes:
+            return 2
+        return 0
+
+    sys.stderr.write(f"[ERROR] Unknown fim action: {action}\n")
+    return 1
+
+
+def _cmd_hunt(args: argparse.Namespace) -> int:
+    try:
+        report = load_hunt_snapshot(Path(args.snapshot)) if args.snapshot else run_local_hunt()
+    except ValueError as exc:
+        sys.stderr.write(f"[ERROR] {exc}\n")
+        return 1
+
+    if args.out_json:
+        out_j = Path(args.out_json)
+        out_j.parent.mkdir(parents=True, exist_ok=True)
+        out_j.write_text(json.dumps(report.to_dict(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    if args.out_md:
+        out_m = Path(args.out_md)
+        out_m.parent.mkdir(parents=True, exist_ok=True)
+        out_m.write_text(render_hunt_markdown(report), encoding="utf-8")
+
+    if args.out_navigator:
+        out_n = Path(args.out_navigator)
+        out_n.parent.mkdir(parents=True, exist_ok=True)
+        layer = build_navigator_layer(
+            hunt_report=report,
+            layer_name=f"aegis-open Hunt ({report.hostname_label})",
+        )
+        out_n.write_text(json.dumps(layer, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    sys.stdout.write(render_hunt_terminal(report))
+    if args.fail_on_finding and report.findings:
+        return 2
+    return 0
+
+
 def _cmd_history(args: argparse.Namespace) -> int:
     store = AuditStore(Path(args.db) if args.db else None)
     rows = store.list_reports(limit=args.limit)
@@ -441,6 +543,39 @@ def build_parser() -> argparse.ArgumentParser:
     p_ndr.add_argument("--db", default=None, help="Custom SQLite database path.")
     p_ndr.add_argument("--no-save", action="store_true", help="Do not read/write SQLite baseline or run history.")
     p_ndr.set_defaults(func=_cmd_ndr)
+
+    p_fim = sub.add_parser("fim", help="Cryptographic File Integrity Monitoring (SHA-256 baselines & drift detection).")
+    fim_sub = p_fim.add_subparsers(dest="fim_action", required=True)
+
+    p_fim_init = fim_sub.add_parser("init", help="Create or update a named SHA-256 baseline for files/directories.")
+    p_fim_init.add_argument("--name", required=True, help="Baseline name (e.g., etc-critical, system-bins).")
+    p_fim_init.add_argument("--paths", nargs="+", required=True, help="Files or directories to hash recursively.")
+    p_fim_init.add_argument("--max-files", type=int, default=10_000, help="Maximum files to hash (default: 10000).")
+    p_fim_init.add_argument("--db", default=None, help="Custom SQLite database path.")
+    p_fim_init.set_defaults(func=_cmd_fim)
+
+    p_fim_check = fim_sub.add_parser("check", help="Verify current files against a stored SHA-256 baseline.")
+    p_fim_check.add_argument("--name", required=True, help="Baseline name to check against.")
+    p_fim_check.add_argument("--paths", nargs="*", default=None, help="Optional override paths instead of saved roots.")
+    p_fim_check.add_argument("--max-files", type=int, default=10_000, help="Maximum files to hash (default: 10000).")
+    p_fim_check.add_argument("--db", default=None, help="Custom SQLite database path.")
+    p_fim_check.add_argument("--out-json", default=None, help="Write FIM drift report as JSON.")
+    p_fim_check.add_argument("--out-md", default=None, help="Write FIM drift report as Markdown.")
+    p_fim_check.add_argument("--out-navigator", default=None, help="Export MITRE ATT&CK Navigator layer JSON.")
+    p_fim_check.add_argument("--fail-on-change", action="store_true", help="Exit with code 2 if any change is detected.")
+    p_fim_check.set_defaults(func=_cmd_fim)
+
+    p_fim_list = fim_sub.add_parser("list", help="List stored cryptographic FIM baselines.")
+    p_fim_list.add_argument("--db", default=None, help="Custom SQLite database path.")
+    p_fim_list.set_defaults(func=_cmd_fim)
+
+    p_hunt = sub.add_parser("hunt", help="Read-only persistence & rootkit anomaly hunter (Windows, Linux, macOS & snapshots).")
+    p_hunt.add_argument("--snapshot", default=None, help="Evaluate an offline hunt JSON snapshot instead of local host.")
+    p_hunt.add_argument("--out-json", default=None, help="Write hunt report as JSON.")
+    p_hunt.add_argument("--out-md", default=None, help="Write hunt report as Markdown.")
+    p_hunt.add_argument("--out-navigator", default=None, help="Export MITRE ATT&CK Navigator layer JSON.")
+    p_hunt.add_argument("--fail-on-finding", action="store_true", help="Exit with code 2 if any persistence/rootkit indicator is found.")
+    p_hunt.set_defaults(func=_cmd_hunt)
 
     p_hist = sub.add_parser("history", help="List previous audit runs from local SQLite store.")
     p_hist.add_argument("--db", default=None, help="Custom SQLite database path.")
