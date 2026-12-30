@@ -1,0 +1,17 @@
+{"timestamp":"2026-12-29T11:00:00+0000","event_type":"flow","src_ip":"10.20.0.15","dest_ip":"198.51.100.77","dest_port":8443,"proto":"TCP","flow":{"bytes_toserver":420,"bytes_toclient":210},"tls":{"sni":"c2-sync.example.net"}}
+{"timestamp":"2026-12-29T11:01:00+0000","event_type":"flow","src_ip":"10.20.0.15","dest_ip":"198.51.100.77","dest_port":8443,"proto":"TCP","flow":{"bytes_toserver":415,"bytes_toclient":205},"tls":{"sni":"c2-sync.example.net"}}
+{"timestamp":"2026-12-29T11:02:01+0000","event_type":"flow","src_ip":"10.20.0.15","dest_ip":"198.51.100.77","dest_port":8443,"proto":"TCP","flow":{"bytes_toserver":430,"bytes_toclient":220},"tls":{"sni":"c2-sync.example.net"}}
+{"timestamp":"2026-12-29T11:03:00+0000","event_type":"flow","src_ip":"10.20.0.15","dest_ip":"198.51.100.77","dest_port":8443,"proto":"TCP","flow":{"bytes_toserver":410,"bytes_toclient":215},"tls":{"sni":"c2-sync.example.net"}}
+{"timestamp":"2026-12-29T11:04:02+0000","event_type":"flow","src_ip":"10.20.0.15","dest_ip":"198.51.100.77","dest_port":8443,"proto":"TCP","flow":{"bytes_toserver":425,"bytes_toclient":210},"tls":{"sni":"c2-sync.example.net"}}
+{"timestamp":"2026-12-29T11:05:00+0000","event_type":"flow","src_ip":"10.20.0.15","dest_ip":"198.51.100.77","dest_port":8443,"proto":"TCP","flow":{"bytes_toserver":422,"bytes_toclient":208},"tls":{"sni":"c2-sync.example.net"}}
+{"timestamp":"2026-12-29T11:06:10+0000","event_type":"flow","src_ip":"10.20.0.15","dest_ip":"203.0.113.55","dest_port":443,"proto":"TCP","flow":{"bytes_toserver":12500000,"bytes_toclient":180000}}
+{"timestamp":"2026-12-29T11:06:20+0000","event_type":"dns","src_ip":"10.20.0.15","dest_ip":"10.20.0.2","dest_port":53,"proto":"UDP","dns":{"rrname":"a9f3k2m8q7x1z4v6b0n5c8d2r9t1.exfil-demo.example"}}
+{"timestamp":"2026-12-29T11:06:25+0000","event_type":"dns","src_ip":"10.20.0.15","dest_ip":"10.20.0.2","dest_port":53,"proto":"UDP","dns":{"rrname":"p4w8e2r6y1u9i3o7a5s0d4f8g2h6.exfil-demo.example"}}
+{"timestamp":"2026-12-29T11:07:01+0000","event_type":"flow","src_ip":"10.20.0.15","dest_ip":"10.20.0.20","dest_port":22,"proto":"TCP"}
+{"timestamp":"2026-12-29T11:07:02+0000","event_type":"flow","src_ip":"10.20.0.15","dest_ip":"10.20.0.20","dest_port":80,"proto":"TCP"}
+{"timestamp":"2026-12-29T11:07:03+0000","event_type":"flow","src_ip":"10.20.0.15","dest_ip":"10.20.0.20","dest_port":135,"proto":"TCP"}
+{"timestamp":"2026-12-29T11:07:04+0000","event_type":"flow","src_ip":"10.20.0.15","dest_ip":"10.20.0.20","dest_port":139,"proto":"TCP"}
+{"timestamp":"2026-12-29T11:07:05+0000","event_type":"flow","src_ip":"10.20.0.15","dest_ip":"10.20.0.20","dest_port":443,"proto":"TCP"}
+{"timestamp":"2026-12-29T11:07:06+0000","event_type":"flow","src_ip":"10.20.0.15","dest_ip":"10.20.0.20","dest_port":445,"proto":"TCP"}
+{"timestamp":"2026-12-29T11:07:07+0000","event_type":"flow","src_ip":"10.20.0.15","dest_ip":"10.20.0.20","dest_port":3389,"proto":"TCP"}
+{"timestamp":"2026-12-29T11:07:08+0000","event_type":"flow","src_ip":"10.20.0.15","dest_ip":"10.20.0.20","dest_port":5985,"proto":"TCP"}

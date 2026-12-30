@@ -1,3 +1,3 @@
-"""aegis-open: Lightweight, offline-first Secure-by-Default auditor & cyber defense platform."""
+"""aegis-open: Lightweight, offline-first Secure-by-Default auditor & behavioral NDR platform."""
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"

@@ -1,0 +1,15 @@
+[Unit]
+Description=aegis-open Daily Secure-by-Default Posture Audit
+
+[Service]
+Type=oneshot
+User=aegis
+Group=aegis
+WorkingDirectory=/opt/aegis-open
+Environment=AEGIS_OPEN_DB=/var/lib/aegis-open/aegis.db
+ExecStart=/usr/bin/python3 -m aegis_open.cli audit --out-md /var/lib/aegis-open/latest_audit.md
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/aegis-open
+MemoryMax=128M

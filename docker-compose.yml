@@ -1,0 +1,30 @@
+services:
+  aegis-ndr:
+    build: .
+    container_name: aegis-open-ndr
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 256m
+    cpus: 0.5
+    volumes:
+      - aegis_data:/data
+      # Mount your Suricata / Wazuh log files read-only in production:
+      - ./samples/ndr_attack_suricata.jsonl:/logs/eve.json:ro
+    command:
+      - ndr
+      - --input
+      - /logs/eve.json
+      - --watch
+      - --interval
+      - "60"
+      - --out-json
+      - /data/latest_ndr.json
+      - --out-iocs
+      - /data/latest_iocs.txt
+
+volumes:
+  aegis_data:

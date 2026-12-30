@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
+from datetime import UTC, datetime
 from pathlib import Path
 
 from . import __version__
@@ -12,6 +14,10 @@ from .collectors import collect_local_snapshot, load_snapshot_file
 from .diff import diff_reports, render_diff_terminal
 from .hardening import render_hardening_script, render_hardening_terminal
 from .models import AuditReport
+from .ndr_baseline import NDRBaselineStore
+from .ndr_engine import analyze_ndr_events
+from .ndr_models import NDRReport
+from .ndr_parsers import load_events_from_files, load_events_incremental
 from .rules import evaluate_snapshot
 from .storage import AuditStore
 
@@ -159,6 +165,151 @@ def _cmd_diff(args: argparse.Namespace) -> int:
     return 0
 
 
+def _render_ndr_terminal(report: NDRReport) -> str:
+    sep = "=" * 72
+    sources_str = ", ".join(f"{k}={v}" for k, v in sorted(report.sources_ingested.items())) or "none"
+    lines = [
+        sep,
+        f"  aegis-open v{__version__} — Lightweight Behavioral NDR & Correlator",
+        sep,
+        f"  Run ID          : {report.run_id}",
+        f"  Mode            : {report.mode.upper()}",
+        f"  Sources         : {sources_str} (total={report.total_events}, skipped={report.skipped_lines})",
+        f"  Alerts / Risk   : {len(report.alerts)} alert(s) | Max Risk Score: {report.max_risk_score}/100",
+        sep,
+    ]
+    if report.mode == "learn":
+        lines.append("\n  [BASELINE UPDATED] Host destinations and Welford volume statistics stored in SQLite.")
+        return "\n".join(lines) + "\n"
+
+    if not report.alerts:
+        lines.append("\n  [OK] No behavioral anomalies or correlated incidents detected.")
+        return "\n".join(lines) + "\n"
+
+    for a in report.alerts:
+        lines.append(f"\n  ! [{a.rule_id}] ({a.severity.upper()} | Risk {a.risk_score}/100 | Conf: {a.confidence}) {a.title}")
+        lines.append(f"      Entity  : {a.src_entity}  ->  {a.target}  |  MITRE: {a.mitre}")
+        lines.append(f"      Why     : {a.explanation}")
+        lines.append(f"      Window  : {a.first_seen_utc} .. {a.last_seen_utc} ({a.evidence_count} evidence item(s))")
+        lines.append(f"      Action  : {a.recommended_action}")
+        if a.iocs:
+            lines.append(f"      IoCs    : {', '.join(a.iocs[:8])}")
+
+    if report.extracted_iocs:
+        lines.append(f"\n[EXTRACTED EXTERNAL IoCs] ({len(report.extracted_iocs)}) — review before blocking:")
+        for ioc in report.extracted_iocs[:15]:
+            lines.append(f"  - {ioc}")
+
+    lines.append("")
+    lines.append("Note: Human-in-the-loop required before firewall blocking or host isolation.")
+    return "\n".join(lines) + "\n"
+
+
+def _render_ndr_markdown(report: NDRReport) -> str:
+    lines = [
+        f"# `aegis-open` Behavioral NDR Report (`{report.run_id}`)",
+        "",
+        f"- **Timestamp (UTC):** `{report.timestamp_utc}`",
+        f"- **Mode:** `{report.mode}`",
+        f"- **Total Events:** `{report.total_events}` (skipped: `{report.skipped_lines}`)",
+        f"- **Max Risk Score:** **{report.max_risk_score} / 100** (`{len(report.alerts)}` alert(s))",
+        "",
+        "## Alerts",
+        "| Rule | Severity | Risk | MITRE | Entity | Target | Explanation |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for a in report.alerts:
+        lines.append(
+            f"| `{a.rule_id}` | **{a.severity.upper()}** | {a.risk_score} | `{a.mitre}` | `{a.src_entity}` | `{a.target}` | {a.explanation} |"
+        )
+    if report.extracted_iocs:
+        lines.append("")
+        lines.append("## Extracted External IoCs (Review Before Blocking)")
+        for ioc in report.extracted_iocs:
+            lines.append(f"- `{ioc}`")
+    return "\n".join(lines) + "\n"
+
+
+def _run_ndr_cycle(
+    input_paths: list[Path],
+    args: argparse.Namespace,
+    store: NDRBaselineStore | None,
+    use_incremental: bool,
+) -> NDRReport:
+    if use_incremental:
+        if store is None:
+            raise RuntimeError("Incremental mode requires a SQLite baseline store.")
+        offsets: dict[str, tuple[str, int]] = {}
+        for p in input_paths:
+            prev = store.get_file_offset(p)
+            if prev is not None:
+                offsets[str(p.resolve())] = prev
+        events, sources, skipped, new_offsets = load_events_incremental(
+            input_paths, offsets, forced_source=args.source
+        )
+        now_utc = datetime.now(UTC).isoformat()
+        for fpath_str, (inode, byte_off) in new_offsets.items():
+            store.set_file_offset(Path(fpath_str), inode, byte_off, now_utc)
+    else:
+        events, sources, skipped = load_events_from_files(input_paths, forced_source=args.source)
+
+    report = analyze_ndr_events(events, sources, skipped_lines=skipped, store=store, learn=args.learn)
+
+    if args.out_json:
+        out_j = Path(args.out_json)
+        out_j.parent.mkdir(parents=True, exist_ok=True)
+        out_j.write_text(json.dumps(report.to_dict(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    if args.out_md:
+        out_m = Path(args.out_md)
+        out_m.parent.mkdir(parents=True, exist_ok=True)
+        out_m.write_text(_render_ndr_markdown(report), encoding="utf-8")
+
+    if args.out_iocs:
+        out_i = Path(args.out_iocs)
+        out_i.parent.mkdir(parents=True, exist_ok=True)
+        out_i.write_text("\n".join(report.extracted_iocs) + ("\n" if report.extracted_iocs else ""), encoding="utf-8")
+
+    return report
+
+
+def _cmd_ndr(args: argparse.Namespace) -> int:
+    input_paths = [Path(p) for p in args.input]
+    for p in input_paths:
+        if not p.is_file():
+            sys.stderr.write(f"[ERROR] Input file not found: {p}\n")
+            return 1
+
+    use_incremental = bool(args.incremental or args.watch)
+    store = None if args.no_save else NDRBaselineStore(Path(args.db) if args.db else None)
+    if (args.learn or use_incremental) and store is None:
+        sys.stderr.write("[ERROR] --learn, --incremental, and --watch cannot be combined with --no-save.\n")
+        return 1
+
+    if not args.watch:
+        report = _run_ndr_cycle(input_paths, args, store, use_incremental)
+        sys.stdout.write(_render_ndr_terminal(report))
+        return 0
+
+    cycle = 0
+    max_cycles = args.max_cycles
+    interval = max(0.0, float(args.interval))
+    try:
+        while True:
+            cycle += 1
+            report = _run_ndr_cycle(input_paths, args, store, use_incremental=True)
+            if report.total_events > 0 or cycle == 1:
+                sys.stdout.write(_render_ndr_terminal(report))
+                sys.stdout.flush()
+            if max_cycles is not None and cycle >= max_cycles:
+                break
+            if interval > 0:
+                time.sleep(interval)
+    except KeyboardInterrupt:
+        sys.stdout.write("\n[INFO] aegis-open NDR watch stopped cleanly.\n")
+    return 0
+
+
 def _cmd_history(args: argparse.Namespace) -> int:
     store = AuditStore(Path(args.db) if args.db else None)
     rows = store.list_reports(limit=args.limit)
@@ -200,6 +351,21 @@ def build_parser() -> argparse.ArgumentParser:
     p_diff.add_argument("--from", dest="from_run", default=None, help="Older run_id.")
     p_diff.add_argument("--to", dest="to_run", default=None, help="Newer run_id.")
     p_diff.set_defaults(func=_cmd_diff)
+
+    p_ndr = sub.add_parser("ndr", help="Run lightweight behavioral NDR & cross-source correlation (Suricata/Wazuh/DLP).")
+    p_ndr.add_argument("--input", nargs="+", required=True, help="One or more JSON/NDJSON log files (eve.json, alerts.json, dlp_events.json).")
+    p_ndr.add_argument("--source", choices=["auto", "suricata", "wazuh", "dlp"], default="auto", help="Force parser type or auto-detect.")
+    p_ndr.add_argument("--learn", action="store_true", help="Learn normal host baseline into SQLite without alerting.")
+    p_ndr.add_argument("--incremental", action="store_true", help="Read only newly appended bytes using SQLite offset bookmarks (logrotate-safe).")
+    p_ndr.add_argument("--watch", action="store_true", help="Run continuously in 24/7 incremental watch mode (implies --incremental).")
+    p_ndr.add_argument("--interval", type=float, default=60.0, help="Polling interval in seconds for --watch mode (default: 60).")
+    p_ndr.add_argument("--max-cycles", type=int, default=None, help="Optional maximum cycle count for --watch mode (useful for testing/cron).")
+    p_ndr.add_argument("--out-json", default=None, help="Write full NDR report as JSON.")
+    p_ndr.add_argument("--out-md", default=None, help="Write NDR report as Markdown.")
+    p_ndr.add_argument("--out-iocs", default=None, help="Export external IoCs (1 per line, ready for fortigate-ioc-portal review).")
+    p_ndr.add_argument("--db", default=None, help="Custom SQLite database path.")
+    p_ndr.add_argument("--no-save", action="store_true", help="Do not read/write SQLite baseline or run history.")
+    p_ndr.set_defaults(func=_cmd_ndr)
 
     p_hist = sub.add_parser("history", help="List previous audit runs from local SQLite store.")
     p_hist.add_argument("--db", default=None, help="Custom SQLite database path.")

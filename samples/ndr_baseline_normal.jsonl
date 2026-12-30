@@ -1,0 +1,6 @@
+{"timestamp":"2026-12-29T09:00:00+0000","event_type":"flow","src_ip":"10.20.0.15","dest_ip":"192.0.2.10","dest_port":443,"proto":"TCP","flow":{"bytes_toserver":18000,"bytes_toclient":145000}}
+{"timestamp":"2026-12-29T09:07:13+0000","event_type":"flow","src_ip":"10.20.0.15","dest_ip":"192.0.2.10","dest_port":443,"proto":"TCP","flow":{"bytes_toserver":22000,"bytes_toclient":180000}}
+{"timestamp":"2026-12-29T09:19:41+0000","event_type":"flow","src_ip":"10.20.0.15","dest_ip":"192.0.2.11","dest_port":443,"proto":"TCP","flow":{"bytes_toserver":15000,"bytes_toclient":90000}}
+{"timestamp":"2026-12-29T09:33:05+0000","event_type":"flow","src_ip":"10.20.0.15","dest_ip":"192.0.2.11","dest_port":443,"proto":"TCP","flow":{"bytes_toserver":25000,"bytes_toclient":160000}}
+{"timestamp":"2026-12-29T09:51:22+0000","event_type":"flow","src_ip":"10.20.0.15","dest_ip":"192.0.2.10","dest_port":443,"proto":"TCP","flow":{"bytes_toserver":19000,"bytes_toclient":130000}}
+{"timestamp":"2026-12-29T10:12:09+0000","event_type":"dns","src_ip":"10.20.0.15","dest_ip":"10.20.0.2","dest_port":53,"proto":"UDP","dns":{"rrname":"updates.example.com"}}

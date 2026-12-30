@@ -1,0 +1,2 @@
+{"timestamp":"2026-12-29T11:05:30+0000","rule":{"id":"100511","level":12,"description":"[T1059.001] Suspicious PowerShell encoded command","mitre":{"id":["T1059.001"]}},"agent":{"name":"WKSTN-DEMO-15"},"data":{"srcip":"10.20.0.15","dstip":"198.51.100.77","srcuser":"demo.user"}}
+{"timestamp":"2026-12-29T11:06:15+0000","event":"usb_copy","severity":"high","file":"payroll_demo.xlsx","drive":"E:\\","src_ip":"10.20.0.15","user":"demo.user","matches":["PortugueseNIF","IBAN_PT"],"action_taken":"quarantined"}

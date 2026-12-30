@@ -1,0 +1,30 @@
+[Unit]
+Description=aegis-open Lightweight Behavioral NDR (24/7 Incremental Watch)
+After=network-online.target suricata.service wazuh-manager.service
+
+[Service]
+Type=simple
+User=aegis
+Group=aegis
+WorkingDirectory=/opt/aegis-open
+Environment=AEGIS_OPEN_DB=/var/lib/aegis-open/aegis.db
+ExecStart=/usr/bin/python3 -m aegis_open.cli ndr \
+  --input /var/log/suricata/eve.json /var/ossec/logs/alerts/alerts.json \
+  --watch --interval 60 \
+  --out-json /var/lib/aegis-open/latest_ndr.json \
+  --out-iocs /var/lib/aegis-open/latest_iocs.txt
+Restart=on-failure
+RestartSec=10
+
+# Hardening (least privilege)
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/aegis-open
+ReadOnlyPaths=/var/log/suricata /var/ossec/logs/alerts
+MemoryMax=256M
+CPUQuota=50%
+
+[Install]
+WantedBy=multi-user.target
