@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Opt-in Open Threat Intel Sync (CISA KEV + FIRST.org EPSS) for aegis-open RBVM.
 
 Lives outside aegis_open/ so the core package remains strictly zero-network.
