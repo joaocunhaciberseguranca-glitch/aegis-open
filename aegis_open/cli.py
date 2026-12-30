@@ -51,7 +51,11 @@ from .rootkit_hunt import (
 )
 from .rules import evaluate_snapshot
 from .sarif import build_sarif_log
-from .sbom import build_sbom_from_project, build_sbom_from_snapshot, render_sbom_terminal
+from .sbom import (
+    build_sbom_from_project,
+    build_sbom_from_snapshot,
+    render_sbom_terminal,
+)
 from .storage import AuditStore
 
 
