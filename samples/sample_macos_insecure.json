@@ -1,0 +1,15 @@
+{
+  "os_family": "macos",
+  "hostname_label": "MAC-DEMO-WORKSTATION",
+  "os_version": "macOS 15 (Synthetic Demo)",
+  "checks": {
+    "filevault_enabled": false,
+    "firewall_enabled": false,
+    "sip_enabled": true,
+    "gatekeeper_enabled": true,
+    "remote_login_enabled": true
+  },
+  "packages": [
+    {"name": "python", "version": "3.13.2"}
+  ]
+}

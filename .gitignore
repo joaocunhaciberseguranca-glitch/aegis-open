@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# Local runtime state & reports
+.aegis-open/
+*.db
+*.db-wal
+*.db-shm
+*.log
+hardening_plan.*
+demo_audit.*
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

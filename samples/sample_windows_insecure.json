@@ -1,0 +1,19 @@
+{
+  "os_family": "windows",
+  "hostname_label": "WIN-DEMO-WORKSTATION",
+  "os_version": "Windows 11 Enterprise (Synthetic Demo)",
+  "checks": {
+    "defender_realtime_enabled": true,
+    "firewall_all_profiles_enabled": true,
+    "smbv1_enabled": true,
+    "rdp_enabled": true,
+    "rdp_nla_required": false,
+    "uac_enabled": true,
+    "powershell_execution_policy": "Unrestricted",
+    "bitlocker_enabled": false
+  },
+  "packages": [
+    {"name": "python", "version": "3.13.2"},
+    {"name": "werkzeug", "version": "3.1.8"}
+  ]
+}

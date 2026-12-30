@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aegis-open"
+version = "0.2.0"
+description = "Lightweight, offline-first Secure-by-Default auditor (Lynis-style for Windows & Linux) and modular cyber defense platform."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = []
+
+[project.scripts]
+aegis-open = "aegis_open.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["aegis_open*"]

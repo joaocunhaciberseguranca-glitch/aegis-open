@@ -1,0 +1,15 @@
+{
+  "os_family": "linux",
+  "hostname_label": "UBUNTU-DEMO-SERVER",
+  "os_version": "Ubuntu 24.04 LTS (Synthetic Demo)",
+  "checks": {
+    "ssh_permit_root_login": "yes",
+    "ssh_password_auth": "yes",
+    "firewall_active": false,
+    "shadow_perms_safe": true,
+    "wildcard_listeners": ["0.0.0.0:22", "0.0.0.0:3306"]
+  },
+  "packages": [
+    {"name": "openssl", "version": "3.0.13"}
+  ]
+}
