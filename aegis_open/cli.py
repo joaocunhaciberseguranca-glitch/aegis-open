@@ -10,6 +10,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from . import __version__
+from .code_audit import (
+    render_code_audit_markdown,
+    render_code_audit_terminal,
+    run_code_audit,
+)
 from .collectors import collect_local_snapshot, load_snapshot_file
 from .diff import diff_reports, render_diff_terminal
 from .fim import (
@@ -589,6 +594,37 @@ def _cmd_report(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_code_audit(args: argparse.Namespace) -> int:
+    try:
+        report = run_code_audit(Path(args.path), max_files=args.max_files)
+    except ValueError as exc:
+        sys.stderr.write(f"[ERROR] {exc}\n")
+        return 1
+
+    if args.out_json:
+        out_j = Path(args.out_json)
+        out_j.parent.mkdir(parents=True, exist_ok=True)
+        out_j.write_text(json.dumps(report.to_dict(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    if args.out_md:
+        out_m = Path(args.out_md)
+        out_m.parent.mkdir(parents=True, exist_ok=True)
+        out_m.write_text(render_code_audit_markdown(report), encoding="utf-8")
+
+    if args.out_sarif:
+        out_s = Path(args.out_sarif)
+        out_s.parent.mkdir(parents=True, exist_ok=True)
+        out_s.write_text(
+            json.dumps(build_sarif_log(code_audit_dict=report.to_dict()), indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+
+    sys.stdout.write(render_code_audit_terminal(report))
+    if args.fail_on_high and any(f.severity in {"critical", "high"} for f in report.findings):
+        return 2
+    return 0
+
+
 def _cmd_history(args: argparse.Namespace) -> int:
     store = AuditStore(Path(args.db) if args.db else None)
     rows = store.list_reports(limit=args.limit)
@@ -715,6 +751,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_rep.add_argument("--out-navigator", default=None, help="Write unified MITRE ATT&CK Navigator JSON layer across all pillars.")
     p_rep.add_argument("--fail-on-critical", action="store_true", help="Exit with code 2 if overall GRC risk level is CRITICAL.")
     p_rep.set_defaults(func=_cmd_report)
+
+    p_code = sub.add_parser(
+        "code-audit",
+        help="Offline white-box Secure-by-Default auditor for Dockerfiles, Compose, Nginx, SSH, CI workflows & OWASP hygiene.",
+    )
+    p_code.add_argument("--path", default=".", help="Local file or repository directory to audit (default: current dir).")
+    p_code.add_argument("--max-files", type=int, default=2000, help="Maximum text files to scan (default: 2000).")
+    p_code.add_argument("--out-json", default=None, help="Write code-audit report as JSON.")
+    p_code.add_argument("--out-md", default=None, help="Write code-audit report as Markdown.")
+    p_code.add_argument("--out-sarif", default=None, help="Write OASIS SARIF 2.1.0 JSON with file & line locations.")
+    p_code.add_argument("--fail-on-high", action="store_true", help="Exit with code 2 if any HIGH or CRITICAL finding is detected.")
+    p_code.set_defaults(func=_cmd_code_audit)
 
     p_hist = sub.add_parser("history", help="List previous audit runs from local SQLite store.")
     p_hist.add_argument("--db", default=None, help="Custom SQLite database path.")

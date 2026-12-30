@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "aegis-open-defensive": {
+      "command": "python",
+      "args": [
+        "deploy/aegis_mcp_server.py"
+      ],
+      "env": {}
+    }
+  }
+}

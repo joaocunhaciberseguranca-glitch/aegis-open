@@ -32,6 +32,7 @@ def build_sarif_log(
     fim_dict: dict[str, Any] | None = None,
     hunt_dict: dict[str, Any] | None = None,
     ndr_dict: dict[str, Any] | None = None,
+    code_audit_dict: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build a valid SARIF 2.1.0 log from any combination of aegis-open JSON reports."""
     rules_map: dict[str, dict[str, Any]] = {}
@@ -53,20 +54,18 @@ def build_sarif_log(
         message: str,
         artifact_uri: str,
         props: dict[str, Any],
+        start_line: int | None = None,
     ) -> None:
         clean_uri = artifact_uri.replace("\\", "/") or "host-posture"
+        phys: dict[str, Any] = {"artifactLocation": {"uri": clean_uri}}
+        if start_line is not None and start_line >= 1:
+            phys["region"] = {"startLine": int(start_line)}
         results.append(
             {
                 "ruleId": rule_id,
                 "level": level,
                 "message": {"text": message},
-                "locations": [
-                    {
-                        "physicalLocation": {
-                            "artifactLocation": {"uri": clean_uri},
-                        }
-                    }
-                ],
+                "locations": [{"physicalLocation": phys}],
                 "properties": props,
             }
         )
@@ -196,6 +195,24 @@ def build_sarif_log(
                 msg,
                 f"network://{entity}/{rid}",
                 {"source": "ndr", "severity": sev, "mitre": mitre, "risk_score": a.get("risk_score")},
+            )
+
+    if code_audit_dict:
+        for cf in code_audit_dict.get("findings") or []:
+            rid = str(cf.get("rule_id") or "CFG-RULE")
+            title = str(cf.get("title") or rid)
+            sev = str(cf.get("severity") or "medium")
+            lvl = _sarif_level(sev)
+            cat = str(cf.get("category") or "config")
+            _add_rule(rid, title, title, ["security", "code-audit", cat], lvl)
+            msg = f"{cf.get('detail', '')} | Fix: {cf.get('remediation', '')}"
+            _add_result(
+                rid,
+                lvl,
+                msg,
+                str(cf.get("file_path") or "config"),
+                {"source": "code-audit", "severity": sev, "category": cat, "mapping": cf.get("owasp_or_cis", "")},
+                start_line=int(cf.get("line") or 1),
             )
 
     return {
