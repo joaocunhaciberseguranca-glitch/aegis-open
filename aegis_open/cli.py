@@ -14,10 +14,17 @@ from .collectors import collect_local_snapshot, load_snapshot_file
 from .diff import diff_reports, render_diff_terminal
 from .hardening import render_hardening_script, render_hardening_terminal
 from .models import AuditReport
+from .navigator import build_navigator_layer
 from .ndr_baseline import NDRBaselineStore
 from .ndr_engine import analyze_ndr_events
 from .ndr_models import NDRReport
 from .ndr_parsers import load_events_from_files, load_events_incremental
+from .rbvm import (
+    AssetContext,
+    load_intel_cache,
+    prioritize_packages,
+    render_rbvm_terminal,
+)
 from .rules import evaluate_snapshot
 from .storage import AuditStore
 
@@ -122,6 +129,15 @@ def _cmd_audit(args: argparse.Namespace) -> int:
         out_m.parent.mkdir(parents=True, exist_ok=True)
         out_m.write_text(_render_markdown_report(report), encoding="utf-8")
 
+    if args.out_navigator:
+        out_n = Path(args.out_navigator)
+        out_n.parent.mkdir(parents=True, exist_ok=True)
+        layer = build_navigator_layer(
+            audit_report=report,
+            layer_name=f"aegis-open Audit ({report.hostname_label})",
+        )
+        out_n.write_text(json.dumps(layer, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
     sys.stdout.write(_render_terminal_report(report))
     return 0
 
@@ -162,6 +178,43 @@ def _cmd_diff(args: argparse.Namespace) -> int:
 
     d = diff_reports(older, newer)
     sys.stdout.write(render_diff_terminal(d))
+    if args.fail_on_regression and (d["index_delta"] < 0 or len(d["regressed"]) > 0):
+        return 2
+    return 0
+
+
+def _cmd_rbvm(args: argparse.Namespace) -> int:
+    try:
+        snapshot = load_snapshot_file(Path(args.snapshot)) if args.snapshot else collect_local_snapshot()
+        intel = load_intel_cache(Path(args.intel_cache))
+        context = AssetContext(
+            tier=args.asset_tier,
+            internet_facing=bool(args.internet_facing),
+            handles_pii=bool(args.handles_pii),
+        )
+    except ValueError as exc:
+        sys.stderr.write(f"[ERROR] {exc}\n")
+        return 1
+
+    results = prioritize_packages(snapshot.packages, intel, context)
+    if args.out_json:
+        out_j = Path(args.out_json)
+        out_j.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "hostname_label": snapshot.hostname_label,
+            "asset_context": {
+                "tier": context.tier,
+                "internet_facing": context.internet_facing,
+                "handles_pii": context.handles_pii,
+            },
+            "total_packages": len(snapshot.packages),
+            "vulnerabilities": [v.to_dict() for v in results],
+        }
+        out_j.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    sys.stdout.write(render_rbvm_terminal(results, context, len(snapshot.packages)))
+    if args.fail_on_p0 and any(v.priority == "P0" for v in results):
+        return 2
     return 0
 
 
@@ -270,6 +323,15 @@ def _run_ndr_cycle(
         out_i.parent.mkdir(parents=True, exist_ok=True)
         out_i.write_text("\n".join(report.extracted_iocs) + ("\n" if report.extracted_iocs else ""), encoding="utf-8")
 
+    if args.out_navigator:
+        out_n = Path(args.out_navigator)
+        out_n.parent.mkdir(parents=True, exist_ok=True)
+        layer = build_navigator_layer(
+            ndr_report=report,
+            layer_name=f"aegis-open NDR ({report.run_id})",
+        )
+        out_n.write_text(json.dumps(layer, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
     return report
 
 
@@ -337,6 +399,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_audit.add_argument("--snapshot", default=None, help="Audit an offline JSON snapshot instead of local host.")
     p_audit.add_argument("--out-json", default=None, help="Write full audit report as JSON.")
     p_audit.add_argument("--out-md", default=None, help="Write audit report as Markdown.")
+    p_audit.add_argument("--out-navigator", default=None, help="Export MITRE ATT&CK / DeTT&CT Navigator layer JSON.")
     p_audit.add_argument("--db", default=None, help="Custom SQLite database path.")
     p_audit.add_argument("--no-save", action="store_true", help="Do not persist this run in SQLite.")
     p_audit.set_defaults(func=_cmd_audit)
@@ -350,7 +413,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_diff.add_argument("--db", default=None, help="Custom SQLite database path.")
     p_diff.add_argument("--from", dest="from_run", default=None, help="Older run_id.")
     p_diff.add_argument("--to", dest="to_run", default=None, help="Newer run_id.")
+    p_diff.add_argument("--fail-on-regression", action="store_true", help="Exit with code 2 if posture regressed.")
     p_diff.set_defaults(func=_cmd_diff)
+
+    p_rbvm = sub.add_parser("rbvm", help="Risk-Based Vulnerability Management (CVSS + EPSS + CISA KEV + Asset Context).")
+    p_rbvm.add_argument("--intel-cache", required=True, help="Local JSON cache of CVE/CVSS/EPSS/KEV records.")
+    p_rbvm.add_argument("--snapshot", default=None, help="Offline host snapshot JSON (defaults to local host inventory).")
+    p_rbvm.add_argument("--asset-tier", choices=["workstation", "server", "tier0"], default="workstation", help="Asset criticality tier.")
+    p_rbvm.add_argument("--internet-facing", action="store_true", help="Mark asset as internet-exposed.")
+    p_rbvm.add_argument("--handles-pii", action="store_true", help="Mark asset as processing personal/GDPR data.")
+    p_rbvm.add_argument("--out-json", default=None, help="Write prioritized RBVM results as JSON.")
+    p_rbvm.add_argument("--fail-on-p0", action="store_true", help="Exit with code 2 if any P0 (KEV / urgent) vulnerability is found.")
+    p_rbvm.set_defaults(func=_cmd_rbvm)
 
     p_ndr = sub.add_parser("ndr", help="Run lightweight behavioral NDR & cross-source correlation (Suricata/Wazuh/DLP).")
     p_ndr.add_argument("--input", nargs="+", required=True, help="One or more JSON/NDJSON log files (eve.json, alerts.json, dlp_events.json).")
@@ -363,6 +437,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ndr.add_argument("--out-json", default=None, help="Write full NDR report as JSON.")
     p_ndr.add_argument("--out-md", default=None, help="Write NDR report as Markdown.")
     p_ndr.add_argument("--out-iocs", default=None, help="Export external IoCs (1 per line, ready for fortigate-ioc-portal review).")
+    p_ndr.add_argument("--out-navigator", default=None, help="Export MITRE ATT&CK / DeTT&CT Navigator layer JSON.")
     p_ndr.add_argument("--db", default=None, help="Custom SQLite database path.")
     p_ndr.add_argument("--no-save", action="store_true", help="Do not read/write SQLite baseline or run history.")
     p_ndr.set_defaults(func=_cmd_ndr)

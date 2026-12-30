@@ -1,0 +1,46 @@
+{
+  "updated_utc": "2026-12-30T10:00:00+00:00",
+  "sources": ["Offline Sample RBVM Cache (CVSS + EPSS + CISA KEV)"],
+  "vulnerabilities": [
+    {
+      "cve_id": "CVE-2026-4312",
+      "package": "werkzeug",
+      "affected_below": "3.1.9",
+      "fixed_version": "3.1.9",
+      "cvss": 7.5,
+      "epss": 0.42,
+      "in_kev": false,
+      "summary": "Demo Werkzeug vulnerability fixed in 3.1.9"
+    },
+    {
+      "cve_id": "CVE-2024-3094",
+      "package": "xz-utils",
+      "affected_below": "5.6.2",
+      "fixed_version": "5.6.2",
+      "cvss": 10.0,
+      "epss": 0.89,
+      "in_kev": true,
+      "summary": "Critical supply-chain backdoor (CISA KEV example)"
+    },
+    {
+      "cve_id": "CVE-2023-44487",
+      "package": "openssl",
+      "affected_below": "3.0.12",
+      "fixed_version": "3.0.12",
+      "cvss": 7.5,
+      "epss": 0.94,
+      "in_kev": true,
+      "summary": "High-EPSS actively exploited protocol vulnerability (KEV example)"
+    },
+    {
+      "cve_id": "CVE-2025-99999",
+      "package": "sample-low-epss-lib",
+      "affected_below": "2.0.0",
+      "fixed_version": "2.0.0",
+      "cvss": 8.8,
+      "epss": 0.002,
+      "in_kev": false,
+      "summary": "High CVSS but very low EPSS example for RBVM comparison"
+    }
+  ]
+}

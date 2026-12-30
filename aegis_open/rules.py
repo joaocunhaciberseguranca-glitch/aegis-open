@@ -222,48 +222,84 @@ def _evaluate_linux(checks: dict[str, object]) -> list[Finding]:
     # LNX-SSH-01: PermitRootLogin
     val = checks.get("ssh_permit_root_login")
     if val is None:
-        out.append(Finding("LNX-SSH-01", "SSH Direct Root Login Disabled", "SKIPPED", "high", "access", "sshd_config not present or unreadable.", "sudo grep -i '^PermitRootLogin' /etc/ssh/sshd_config", "CIS 4.8", "A.8.2", "Art. 21(2)(i)"))
+        out.append(Finding("LNX-SSH-01", "SSH Direct Root Login Disabled", "SKIPPED", "high", "access", "sshd_config not present or unreadable.", "sudo grep -i '^PermitRootLogin' /etc/ssh/sshd_config", "CIS 4.8", "A.8.2", "Art. 21(2)(i)", "T1021.004"))
     elif str(val).lower() in {"no", "prohibit-password", "without-password"}:
-        out.append(Finding("LNX-SSH-01", "SSH Direct Root Login Disabled", "PASS", "high", "access", f"PermitRootLogin is set to '{val}'.", "No action required.", "CIS 4.8", "A.8.2", "Art. 21(2)(i)"))
+        out.append(Finding("LNX-SSH-01", "SSH Direct Root Login Disabled", "PASS", "high", "access", f"PermitRootLogin is set to '{val}'.", "No action required.", "CIS 4.8", "A.8.2", "Art. 21(2)(i)", "T1021.004"))
     else:
-        out.append(Finding("LNX-SSH-01", "SSH Direct Root Login Disabled", "WARNING", "high", "access", f"SSH PermitRootLogin is '{val}' (allows direct root login).", "Set 'PermitRootLogin no' in /etc/ssh/sshd_config && sudo sshd -t && sudo systemctl reload sshd", "CIS 4.8", "A.8.2", "Art. 21(2)(i)"))
+        out.append(Finding("LNX-SSH-01", "SSH Direct Root Login Disabled", "WARNING", "high", "access", f"SSH PermitRootLogin is '{val}' (allows direct root login).", "Set 'PermitRootLogin no' in /etc/ssh/sshd_config && sudo sshd -t && sudo systemctl reload sshd", "CIS 4.8", "A.8.2", "Art. 21(2)(i)", "T1021.004"))
 
     # LNX-SSH-02: PasswordAuthentication
     val = checks.get("ssh_password_auth")
     if val is None:
-        out.append(Finding("LNX-SSH-02", "SSH Key-Only Authentication", "SKIPPED", "medium", "access", "sshd_config PasswordAuthentication not readable.", "sudo grep -i '^PasswordAuthentication' /etc/ssh/sshd_config", "CIS 6.3", "A.8.5", "Art. 21(2)(j)"))
+        out.append(Finding("LNX-SSH-02", "SSH Key-Only Authentication", "SKIPPED", "medium", "access", "sshd_config PasswordAuthentication not readable.", "sudo grep -i '^PasswordAuthentication' /etc/ssh/sshd_config", "CIS 6.3", "A.8.5", "Art. 21(2)(j)", "T1110"))
     elif str(val).lower() == "no":
-        out.append(Finding("LNX-SSH-02", "SSH Key-Only Authentication", "PASS", "medium", "access", "SSH PasswordAuthentication is disabled (key-based auth).", "No action required.", "CIS 6.3", "A.8.5", "Art. 21(2)(j)"))
+        out.append(Finding("LNX-SSH-02", "SSH Key-Only Authentication", "PASS", "medium", "access", "SSH PasswordAuthentication is disabled (key-based auth).", "No action required.", "CIS 6.3", "A.8.5", "Art. 21(2)(j)", "T1110"))
     else:
-        out.append(Finding("LNX-SSH-02", "SSH Key-Only Authentication", "SUGGESTION", "medium", "access", f"SSH PasswordAuthentication is '{val}' (prefer SSH keys + MFA).", "After verifying SSH key login, set 'PasswordAuthentication no' in /etc/ssh/sshd_config", "CIS 6.3", "A.8.5", "Art. 21(2)(j)"))
+        out.append(Finding("LNX-SSH-02", "SSH Key-Only Authentication", "SUGGESTION", "medium", "access", f"SSH PasswordAuthentication is '{val}' (prefer SSH keys + MFA).", "After verifying SSH key login, set 'PasswordAuthentication no' in /etc/ssh/sshd_config", "CIS 6.3", "A.8.5", "Art. 21(2)(j)", "T1110"))
 
     # LNX-FW-01: Host Firewall
     val = checks.get("firewall_active")
     if val is None:
-        out.append(Finding("LNX-FW-01", "Linux Host Firewall Active (ufw/nftables)", "SKIPPED", "high", "network", "Unable to query ufw/nftables status.", "sudo ufw status verbose", "CIS 4.4", "A.8.20", "Art. 21(2)(a)"))
+        out.append(Finding("LNX-FW-01", "Linux Host Firewall Active (ufw/nftables)", "SKIPPED", "high", "network", "Unable to query ufw/nftables status.", "sudo ufw status verbose", "CIS 4.4", "A.8.20", "Art. 21(2)(a)", "T1046"))
     elif val is True:
-        out.append(Finding("LNX-FW-01", "Linux Host Firewall Active (ufw/nftables)", "PASS", "high", "network", "Host firewall is active.", "No action required.", "CIS 4.4", "A.8.20", "Art. 21(2)(a)"))
+        out.append(Finding("LNX-FW-01", "Linux Host Firewall Active (ufw/nftables)", "PASS", "high", "network", "Host firewall is active.", "No action required.", "CIS 4.4", "A.8.20", "Art. 21(2)(a)", "T1046"))
     else:
-        out.append(Finding("LNX-FW-01", "Linux Host Firewall Active (ufw/nftables)", "WARNING", "high", "network", "Host firewall appears inactive.", "sudo ufw default deny incoming && sudo ufw allow ssh && sudo ufw enable", "CIS 4.4", "A.8.20", "Art. 21(2)(a)"))
+        out.append(Finding("LNX-FW-01", "Linux Host Firewall Active (ufw/nftables)", "WARNING", "high", "network", "Host firewall appears inactive.", "sudo ufw default deny incoming && sudo ufw allow ssh && sudo ufw enable", "CIS 4.4", "A.8.20", "Art. 21(2)(a)", "T1046"))
 
     # LNX-PERM-01: /etc/shadow permissions
     val = checks.get("shadow_perms_safe")
     if val is None:
-        out.append(Finding("LNX-PERM-01", "/etc/shadow File Permissions", "SKIPPED", "critical", "filesystem", "Unable to stat /etc/shadow.", "stat -c '%a %U:%G' /etc/shadow", "CIS 3.3", "A.8.3", "Art. 21(2)(i)"))
+        out.append(Finding("LNX-PERM-01", "/etc/shadow File Permissions", "SKIPPED", "critical", "filesystem", "Unable to stat /etc/shadow.", "stat -c '%a %U:%G' /etc/shadow", "CIS 3.3", "A.8.3", "Art. 21(2)(i)", "T1003.008"))
     elif val is True:
-        out.append(Finding("LNX-PERM-01", "/etc/shadow File Permissions", "PASS", "critical", "filesystem", "/etc/shadow permissions are restricted (no world access).", "No action required.", "CIS 3.3", "A.8.3", "Art. 21(2)(i)"))
+        out.append(Finding("LNX-PERM-01", "/etc/shadow File Permissions", "PASS", "critical", "filesystem", "/etc/shadow permissions are restricted (no world access).", "No action required.", "CIS 3.3", "A.8.3", "Art. 21(2)(i)", "T1003.008"))
     else:
-        out.append(Finding("LNX-PERM-01", "/etc/shadow File Permissions", "WARNING", "critical", "filesystem", "/etc/shadow has overly permissive file mode.", "sudo chmod 640 /etc/shadow && sudo chown root:shadow /etc/shadow", "CIS 3.3", "A.8.3", "Art. 21(2)(i)"))
+        out.append(Finding("LNX-PERM-01", "/etc/shadow File Permissions", "WARNING", "critical", "filesystem", "/etc/shadow has overly permissive file mode.", "sudo chmod 640 /etc/shadow && sudo chown root:shadow /etc/shadow", "CIS 3.3", "A.8.3", "Art. 21(2)(i)", "T1003.008"))
 
     # LNX-NET-01: Wildcard 0.0.0.0 listeners
     listeners = checks.get("wildcard_listeners")
     if listeners is None:
-        out.append(Finding("LNX-NET-01", "Exposed Wildcard Network Listeners (0.0.0.0)", "SKIPPED", "medium", "network", "Unable to inspect listening sockets.", "ss -tulnp", "CIS 4.8", "A.8.20", "Art. 21(2)(a)"))
+        out.append(Finding("LNX-NET-01", "Exposed Wildcard Network Listeners (0.0.0.0)", "SKIPPED", "medium", "network", "Unable to inspect listening sockets.", "ss -tulnp", "CIS 4.8", "A.8.20", "Art. 21(2)(a)", "T1046"))
     elif isinstance(listeners, list) and len(listeners) > 0:
         sample = ", ".join(str(x) for x in listeners[:5])
-        out.append(Finding("LNX-NET-01", "Exposed Wildcard Network Listeners (0.0.0.0)", "SUGGESTION", "medium", "network", f"Services listening on all interfaces: {sample}.", "Bind internal services to 127.0.0.1 or dedicated management VLAN interfaces.", "CIS 4.8", "A.8.20", "Art. 21(2)(a)"))
+        out.append(Finding("LNX-NET-01", "Exposed Wildcard Network Listeners (0.0.0.0)", "SUGGESTION", "medium", "network", f"Services listening on all interfaces: {sample}.", "Bind internal services to 127.0.0.1 or dedicated management VLAN interfaces.", "CIS 4.8", "A.8.20", "Art. 21(2)(a)", "T1046"))
     else:
-        out.append(Finding("LNX-NET-01", "Exposed Wildcard Network Listeners (0.0.0.0)", "PASS", "medium", "network", "No unexpected wildcard listeners detected.", "No action required.", "CIS 4.8", "A.8.20", "Art. 21(2)(a)"))
+        out.append(Finding("LNX-NET-01", "Exposed Wildcard Network Listeners (0.0.0.0)", "PASS", "medium", "network", "No unexpected wildcard listeners detected.", "No action required.", "CIS 4.8", "A.8.20", "Art. 21(2)(a)", "T1046"))
+
+    # LNX-KRN-01: Kernel ASLR enabled (randomize_va_space == 2)
+    val = checks.get("kernel_aslr_full")
+    if val is None:
+        out.append(Finding("LNX-KRN-01", "Linux Kernel Full ASLR (randomize_va_space=2)", "SKIPPED", "high", "kernel", "Unable to read /proc/sys/kernel/randomize_va_space.", "sysctl kernel.randomize_va_space", "CIS 4.1", "A.8.9", "Art. 21(2)(a)", "T1068"))
+    elif val is True:
+        out.append(Finding("LNX-KRN-01", "Linux Kernel Full ASLR (randomize_va_space=2)", "PASS", "high", "kernel", "Full ASLR is active (randomize_va_space=2).", "No action required.", "CIS 4.1", "A.8.9", "Art. 21(2)(a)", "T1068"))
+    else:
+        out.append(Finding("LNX-KRN-01", "Linux Kernel Full ASLR (randomize_va_space=2)", "WARNING", "high", "kernel", "Full ASLR is NOT enabled (weakens memory exploit mitigation).", "sudo sysctl -w kernel.randomize_va_space=2", "CIS 4.1", "A.8.9", "Art. 21(2)(a)", "T1068"))
+
+    # LNX-KRN-02: Reverse Path Filtering (rp_filter)
+    val = checks.get("kernel_rp_filter_enabled")
+    if val is None:
+        out.append(Finding("LNX-KRN-02", "IPv4 Reverse Path Filtering (rp_filter)", "SKIPPED", "medium", "network", "Unable to read /proc/sys/net/ipv4/conf/all/rp_filter.", "sysctl net.ipv4.conf.all.rp_filter", "CIS 4.1", "A.8.20", "Art. 21(2)(a)", "T1557"))
+    elif val is True:
+        out.append(Finding("LNX-KRN-02", "IPv4 Reverse Path Filtering (rp_filter)", "PASS", "medium", "network", "IPv4 reverse path filtering is enabled (anti-IP-spoofing).", "No action required.", "CIS 4.1", "A.8.20", "Art. 21(2)(a)", "T1557"))
+    else:
+        out.append(Finding("LNX-KRN-02", "IPv4 Reverse Path Filtering (rp_filter)", "SUGGESTION", "medium", "network", "IPv4 rp_filter is disabled.", "sudo sysctl -w net.ipv4.conf.all.rp_filter=1", "CIS 4.1", "A.8.20", "Art. 21(2)(a)", "T1557"))
+
+    # LNX-UPD-01: Unattended security upgrades
+    val = checks.get("unattended_upgrades_enabled")
+    if val is None:
+        out.append(Finding("LNX-UPD-01", "Automatic Security Updates (unattended-upgrades)", "SKIPPED", "medium", "patching", "Unable to inspect unattended-upgrades configuration.", "systemctl status unattended-upgrades", "CIS 7.3", "A.8.8", "Art. 21(2)(e)", "T1190"))
+    elif val is True:
+        out.append(Finding("LNX-UPD-01", "Automatic Security Updates (unattended-upgrades)", "PASS", "medium", "patching", "Automatic security updates are configured.", "No action required.", "CIS 7.3", "A.8.8", "Art. 21(2)(e)", "T1190"))
+    else:
+        out.append(Finding("LNX-UPD-01", "Automatic Security Updates (unattended-upgrades)", "SUGGESTION", "medium", "patching", "Automatic security updates do not appear enabled.", "sudo apt-get install -y unattended-upgrades && sudo dpkg-reconfigure -plow unattended-upgrades", "CIS 7.3", "A.8.8", "Art. 21(2)(e)", "T1190"))
+
+    # LNX-AUD-01: Linux auditd daemon active
+    val = checks.get("auditd_active")
+    if val is None:
+        out.append(Finding("LNX-AUD-01", "Linux Audit Daemon (auditd) Active", "SKIPPED", "medium", "logging", "Unable to query auditd service state.", "systemctl is-active auditd", "CIS 8.5", "A.8.15", "Art. 21(2)(b)", "T1562.001"))
+    elif val is True:
+        out.append(Finding("LNX-AUD-01", "Linux Audit Daemon (auditd) Active", "PASS", "medium", "logging", "auditd service is active.", "No action required.", "CIS 8.5", "A.8.15", "Art. 21(2)(b)", "T1562.001"))
+    else:
+        out.append(Finding("LNX-AUD-01", "Linux Audit Daemon (auditd) Active", "SUGGESTION", "medium", "logging", "auditd service is not active (reduced kernel/syscall forensics).", "sudo apt-get install -y auditd && sudo systemctl enable --now auditd", "CIS 8.5", "A.8.15", "Art. 21(2)(b)", "T1562.001"))
 
     return out
 
@@ -347,11 +383,27 @@ def _evaluate_macos(checks: dict[str, object]) -> list[Finding]:
 
     val = checks.get("remote_login_enabled")
     if val is None:
-        out.append(Finding("MAC-SSH-01", "macOS Remote Login (SSH) Exposure", "SKIPPED", "medium", "access", "Unable to query systemsetup -getremotelogin.", "sudo systemsetup -getremotelogin", "CIS 4.8", "A.8.9", "Art. 21(2)(i)"))
+        out.append(Finding("MAC-SSH-01", "macOS Remote Login (SSH) Exposure", "SKIPPED", "medium", "access", "Unable to query systemsetup -getremotelogin.", "sudo systemsetup -getremotelogin", "CIS 4.8", "A.8.9", "Art. 21(2)(i)", "T1021.004"))
     elif val is False:
-        out.append(Finding("MAC-SSH-01", "macOS Remote Login (SSH) Exposure", "PASS", "medium", "access", "Remote Login (SSH) is off.", "No action required.", "CIS 4.8", "A.8.9", "Art. 21(2)(i)"))
+        out.append(Finding("MAC-SSH-01", "macOS Remote Login (SSH) Exposure", "PASS", "medium", "access", "Remote Login (SSH) is off.", "No action required.", "CIS 4.8", "A.8.9", "Art. 21(2)(i)", "T1021.004"))
     else:
-        out.append(Finding("MAC-SSH-01", "macOS Remote Login (SSH) Exposure", "SUGGESTION", "medium", "access", "Remote Login (SSH) is enabled on this workstation.", "sudo systemsetup -setremotelogin off", "CIS 4.8", "A.8.9", "Art. 21(2)(i)"))
+        out.append(Finding("MAC-SSH-01", "macOS Remote Login (SSH) Exposure", "SUGGESTION", "medium", "access", "Remote Login (SSH) is enabled on this workstation.", "sudo systemsetup -setremotelogin off", "CIS 4.8", "A.8.9", "Art. 21(2)(i)", "T1021.004"))
+
+    val = checks.get("auto_updates_enabled")
+    if val is None:
+        out.append(Finding("MAC-UPD-01", "macOS Automatic Security Updates", "SKIPPED", "medium", "patching", "Unable to query softwareupdate --schedule.", "softwareupdate --schedule", "CIS 7.3", "A.8.8", "Art. 21(2)(e)", "T1190"))
+    elif val is True:
+        out.append(Finding("MAC-UPD-01", "macOS Automatic Security Updates", "PASS", "medium", "patching", "Automatic software update checks are enabled.", "No action required.", "CIS 7.3", "A.8.8", "Art. 21(2)(e)", "T1190"))
+    else:
+        out.append(Finding("MAC-UPD-01", "macOS Automatic Security Updates", "SUGGESTION", "medium", "patching", "Automatic software updates are turned off.", "sudo softwareupdate --schedule on", "CIS 7.3", "A.8.8", "Art. 21(2)(e)", "T1190"))
+
+    val = checks.get("screen_lock_enabled")
+    if val is None:
+        out.append(Finding("MAC-LOCK-01", "macOS Screen Lock Password Required", "SKIPPED", "medium", "access", "Unable to read screensaver askForPassword preference.", "defaults read com.apple.screensaver askForPassword", "CIS 4.3", "A.7.7", "Art. 21(2)(i)", "T1078"))
+    elif val is True:
+        out.append(Finding("MAC-LOCK-01", "macOS Screen Lock Password Required", "PASS", "medium", "access", "Password is required after sleep or screen saver.", "No action required.", "CIS 4.3", "A.7.7", "Art. 21(2)(i)", "T1078"))
+    else:
+        out.append(Finding("MAC-LOCK-01", "macOS Screen Lock Password Required", "SUGGESTION", "medium", "access", "Screen lock password requirement is not enabled.", "defaults write com.apple.screensaver askForPassword -int 1", "CIS 4.3", "A.7.7", "Art. 21(2)(i)", "T1078"))
 
     return out
 

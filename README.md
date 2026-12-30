@@ -1,27 +1,39 @@
-# `aegis-open` — Lightweight, Offline-First Security Auditor & Behavioral NDR (`v0.3.0`)
+# `aegis-open` — Lightweight, Offline-First Security Auditor, RBVM & Behavioral NDR (`v0.4.0`)
+
+> **Use only what you need:** Want to audit & harden a Windows, Linux, or macOS machine in 10 seconds? Run `audit` / `harden` — **zero dependencies, zero network, no SIEM or Suricata required**. Add **RBVM (`CVSS + EPSS + CISA KEV`)**, **MITRE ATT&CK Navigator export**, or **24/7 Behavioral NDR** whenever you are ready.
 
 **`aegis-open`** is a **zero-dependency, offline-first, CPU-only (`< 256 MB` RAM)** open-source cyber defense platform combining:
-1. **Module 1 — Secure-by-Default Auditor ("Lynis for Windows, Linux & macOS"):** read-only configuration & baseline audits, 0–100 Hardening Index, prioritized dry-run hardening scripts (`.ps1`/`.sh`), posture `diff`, and CIS / ISO 27001:2022 / NIS2 / MITRE ATT&CK mapping.
-2. **Module 2 — Lightweight Behavioral NDR & Cross-Source Correlator:** ingests **Suricata (`eve.json`)**, **Wazuh (`alerts.json`)**, and **Endpoint USB DLP (`dlp_events.json`)**, learns per-host behavioral baselines in **SQLite WAL** (Welford online mean/stddev + known external destinations), detects C2 beaconing, anomalous outbound exfiltration, DNS tunneling/DGA (Shannon entropy), rare external destinations, internal port/host sweeps, and multi-source kill-chain correlation — exporting external IoCs for human-reviewed blocking (e.g., `fortigate-ioc-portal`).
+1. **Module 1 — Secure-by-Default Auditor ("Lynis for Windows, Linux & macOS"):** read-only audits (21 Windows + 9 Linux + 7 macOS checks), 0–100 Hardening Index, prioritized dry-run hardening scripts (`.ps1`/`.sh`) with **estimated index gain (`+X pts`) & rollback commands**, posture `diff --fail-on-regression`, and **MITRE ATT&CK / DeTT&CT Navigator JSON export** (`--out-navigator`).
+2. **RBVM Engine (`rbvm`):** combines **CVSS + FIRST.org EPSS + CISA KEV + Asset Context** (`workstation` / `server` / `tier0`, `--internet-facing`, `--handles-pii`) into transparent `P0–P3` SLAs from a local cache (with opt-in public feed sync via `deploy/sync_threat_intel.py`).
+3. **Module 2 — Lightweight Behavioral NDR & Cross-Source Correlator:** ingests **Suricata (`eve.json`)**, **Wazuh (`alerts.json`)**, and **Endpoint USB DLP (`dlp_events.json`)**, learns per-host behavioral baselines in **SQLite WAL** (Welford online mean/stddev + known external destinations), detects C2 beaconing, anomalous outbound exfiltration, DNS tunneling/DGA (Shannon entropy), rare external destinations, internal port/host sweeps, and multi-source kill-chain correlation — with 24/7 `--watch` incremental mode, `logrotate` safety, and IoC export for `fortigate-ioc-portal`.
 
 > **Honest Disclaimer:** `aegis-open` is a lightweight open-source defense tool. Audits are strictly read-only, hardening scripts are dry-run by default, NDR IoC blocking requires human approval, and the software does not by itself certify GDPR, NIS2, or ISO/IEC 27001 compliance.
 
 ## Quick Start (Python 3.11+, Zero External Dependencies)
 
-### Module 1 — Secure-by-Default Auditor (`audit`, `harden`, `diff`, `history`)
+### 1. Secure-by-Default Auditor (`audit`, `harden`, `diff`, `history`)
 ```powershell
-# Audit your local Windows, Linux, or macOS host (read-only)
-python -m aegis_open.cli audit
+# Audit your local Windows, Linux, or macOS host & export MITRE ATT&CK Navigator layer
+python -m aegis_open.cli audit --out-navigator layer_audit.json
 
-# Generate prioritized hardening suggestions & a commented dry-run script (.ps1 / .sh)
+# Generate prioritized hardening plan (+X pts gain, rollback & commented dry-run script)
 python -m aegis_open.cli harden --out-script hardening_plan.ps1
 
-# Compare security posture changes between saved runs
-python -m aegis_open.cli diff
+# Compare security posture changes & fail CI/monitoring if posture regressed (exit code 2)
+python -m aegis_open.cli diff --fail-on-regression
 python -m aegis_open.cli history
 ```
 
-### Module 2 — Lightweight Behavioral NDR (`ndr`)
+### 2. Risk-Based Vulnerability Management (`rbvm`)
+```powershell
+# Prioritize installed packages using CVSS + EPSS + CISA KEV + Asset Context (offline cache)
+python -m aegis_open.cli rbvm --intel-cache samples/sample_intel_cache.json --asset-tier tier0 --internet-facing --handles-pii --fail-on-p0
+
+# Optional (opt-in network): refresh local cache with public CISA KEV + FIRST.org EPSS feeds
+python deploy/sync_threat_intel.py --base-cache samples/sample_intel_cache.json --out intel_cache.json
+```
+
+### 3. Lightweight Behavioral NDR (`ndr`)
 ```powershell
 # 1. Learn normal host baseline into SQLite (destinations + Welford outbound volume)
 python -m aegis_open.cli ndr --input samples/ndr_baseline_normal.jsonl --learn

@@ -319,6 +319,10 @@ def _collect_linux_checks() -> dict[str, Any]:
         "firewall_active": None,
         "shadow_perms_safe": None,
         "wildcard_listeners": None,
+        "kernel_aslr_full": None,
+        "kernel_rp_filter_enabled": None,
+        "unattended_upgrades_enabled": None,
+        "auditd_active": None,
     }
 
     sshd = Path("/etc/ssh/sshd_config")
@@ -347,6 +351,31 @@ def _collect_linux_checks() -> dict[str, Any]:
         wildcards = re.findall(r"(?:0\.0\.0\.0|\*):(\d+)", ss_out)
         checks["wildcard_listeners"] = sorted({f"0.0.0.0:{p}" for p in wildcards})
 
+    aslr_p = Path("/proc/sys/kernel/randomize_va_space")
+    if aslr_p.is_file():
+        try:
+            checks["kernel_aslr_full"] = aslr_p.read_text(encoding="utf-8").strip() == "2"
+        except OSError:
+            pass
+
+    rp_p = Path("/proc/sys/net/ipv4/conf/all/rp_filter")
+    if rp_p.is_file():
+        try:
+            checks["kernel_rp_filter_enabled"] = rp_p.read_text(encoding="utf-8").strip() in {"1", "2"}
+        except OSError:
+            pass
+
+    auto_upd = Path("/etc/apt/apt.conf.d/20auto-upgrades")
+    if auto_upd.is_file():
+        try:
+            checks["unattended_upgrades_enabled"] = 'Unattended-Upgrade "1"' in auto_upd.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            pass
+
+    aud_out = _safe_run(["systemctl", "is-active", "auditd"])
+    if aud_out is not None:
+        checks["auditd_active"] = aud_out.strip().lower() == "active"
+
     return checks
 
 
@@ -357,6 +386,8 @@ def _collect_macos_checks() -> dict[str, Any]:
         "sip_enabled": None,
         "gatekeeper_enabled": None,
         "remote_login_enabled": None,
+        "auto_updates_enabled": None,
+        "screen_lock_enabled": None,
     }
     fv = _safe_run(["fdesetup", "status"])
     if fv:
@@ -373,6 +404,12 @@ def _collect_macos_checks() -> dict[str, Any]:
     ssh = _safe_run(["systemsetup", "-getremotelogin"])
     if ssh:
         checks["remote_login_enabled"] = "on" in ssh.lower()
+    upd = _safe_run(["softwareupdate", "--schedule"])
+    if upd:
+        checks["auto_updates_enabled"] = "turned on" in upd.lower()
+    lock = _safe_run(["defaults", "read", "com.apple.screensaver", "askForPassword"])
+    if lock:
+        checks["screen_lock_enabled"] = lock.strip() == "1"
     return checks
 
 

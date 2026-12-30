@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .models import AuditReport, Finding
+from .models import SEVERITY_WEIGHTS, AuditReport, Finding, compute_hardening_index
 
 SEVERITY_ORDER: dict[str, int] = {"critical": 0, "high": 1, "medium": 2, "low": 3}
 
@@ -134,6 +134,45 @@ HARDENING_GUIDANCE: dict[str, tuple[str, str]] = {
         "python -m pip list --outdated",
         "Test package upgrades in a staging/venv environment and run automated tests before production.",
     ),
+    "LNX-KRN-01": (
+        "sysctl kernel.randomize_va_space",
+        "Persist via /etc/sysctl.d/99-aegis.conf so the setting survives reboot.",
+    ),
+    "LNX-KRN-02": (
+        "sysctl net.ipv4.conf.all.rp_filter",
+        "Verify asymmetric routing is not used on multi-homed routers before enforcing strict rp_filter=1.",
+    ),
+    "LNX-UPD-01": (
+        "systemctl status unattended-upgrades",
+        "Schedule reboot windows cleanly if unattended security kernel updates are enabled.",
+    ),
+    "LNX-AUD-01": (
+        "systemctl is-active auditd",
+        "Configure log rotation (/etc/audit/auditd.conf) to avoid filling /var/log/audit.",
+    ),
+    "MAC-UPD-01": (
+        "softwareupdate --schedule",
+        "Enabling automatic update checks is non-disruptive.",
+    ),
+    "MAC-LOCK-01": (
+        "defaults read com.apple.screensaver askForPassword",
+        "Ensure users know their local login password before enforcing immediate lock.",
+    ),
+}
+
+# Safe rollback guidance per check_id
+ROLLBACK_GUIDANCE: dict[str, str] = {
+    "WIN-PS-01": "Set-ExecutionPolicy -Scope LocalMachine -ExecutionPolicy RemoteSigned (or previous value)",
+    "WIN-PS-02": "Set-ItemProperty -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\PowerShell\\ScriptBlockLogging' -Name EnableScriptBlockLogging -Value 0",
+    "WIN-AUD-01": "Set-ItemProperty -Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System\\Audit' -Name ProcessCreationIncludeCmdLine_Enabled -Value 0",
+    "WIN-LLMNR-01": "Remove-ItemProperty -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\DNSClient' -Name EnableMulticast",
+    "WIN-CRED-02": "Set-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Lsa' -Name RunAsPPL -Value 0 (reboot required)",
+    "WIN-ASR-01": "Set-MpPreference -AttackSurfaceReductionRules_Ids <GUID> -AttackSurfaceReductionRules_Actions Disabled",
+    "LNX-SSH-01": "Restore backed-up /etc/ssh/sshd_config && sudo sshd -t && sudo systemctl reload sshd",
+    "LNX-SSH-02": "Restore backed-up /etc/ssh/sshd_config && sudo sshd -t && sudo systemctl reload sshd",
+    "LNX-FW-01": "sudo ufw disable",
+    "LNX-KRN-01": "sudo sysctl -w kernel.randomize_va_space=0",
+    "LNX-KRN-02": "sudo sysctl -w net.ipv4.conf.all.rp_filter=0",
 }
 
 
@@ -147,8 +186,25 @@ class HardeningStep:
     why_it_matters: str
     verify_cmd: str
     remediation_cmd: str
+    rollback_cmd: str
+    estimated_gain_pts: int
     caution: str
     mapping: str
+
+
+def _estimate_gain(report: AuditReport, target_id: str) -> int:
+    simulated: list[Finding] = []
+    for f in report.findings:
+        if f.check_id == target_id:
+            simulated.append(
+                Finding(
+                    f.check_id, f.title, "PASS", f.severity, f.category, f.detail,
+                    f.remediation_dry_run, f.cis, f.iso27001, f.nis2, f.mitre,
+                )
+            )
+        else:
+            simulated.append(f)
+    return max(0, compute_hardening_index(simulated) - report.hardening_index)
 
 
 def build_hardening_plan(report: AuditReport) -> list[HardeningStep]:
@@ -160,6 +216,7 @@ def build_hardening_plan(report: AuditReport) -> list[HardeningStep]:
         key=lambda f: (
             0 if f.status == "WARNING" else 1,
             SEVERITY_ORDER.get(f.severity, 9),
+            -SEVERITY_WEIGHTS.get(f.severity, 1),
             f.check_id,
         )
     )
@@ -169,6 +226,11 @@ def build_hardening_plan(report: AuditReport) -> list[HardeningStep]:
             f.check_id,
             ("Review current configuration manually.", "Validate in staging before applying to production."),
         )
+        rollback_cmd = ROLLBACK_GUIDANCE.get(
+            f.check_id,
+            "Revert configuration from backup / snapshot taken prior to change.",
+        )
+        mitre_part = f" | MITRE {f.mitre}" if f.mitre else ""
         steps.append(
             HardeningStep(
                 priority=idx,
@@ -179,8 +241,10 @@ def build_hardening_plan(report: AuditReport) -> list[HardeningStep]:
                 why_it_matters=f.detail,
                 verify_cmd=verify_cmd,
                 remediation_cmd=f.remediation_dry_run,
+                rollback_cmd=rollback_cmd,
+                estimated_gain_pts=_estimate_gain(report, f.check_id),
                 caution=caution,
-                mapping=f"{f.cis} | ISO 27001 {f.iso27001} | NIS2 {f.nis2}",
+                mapping=f"{f.cis} | ISO 27001 {f.iso27001} | NIS2 {f.nis2}{mitre_part}",
             )
         )
     return steps
@@ -203,10 +267,13 @@ def render_hardening_terminal(report: AuditReport) -> str:
         return "\n".join(lines)
 
     for s in steps:
-        lines.append(f"\n  #{s.priority} [{s.check_id}] ({s.status} / {s.severity.upper()}) — {s.title}")
+        lines.append(
+            f"\n  #{s.priority} [{s.check_id}] ({s.status} / {s.severity.upper()} | Est. +{s.estimated_gain_pts} pts) — {s.title}"
+        )
         lines.append(f"      Why      : {s.why_it_matters}")
         lines.append(f"      Verify   : {s.verify_cmd}")
         lines.append(f"      Apply    : {s.remediation_cmd}")
+        lines.append(f"      Rollback : {s.rollback_cmd}")
         lines.append(f"      Caution  : {s.caution}")
         lines.append(f"      Mapping  : {s.mapping}")
 
@@ -241,11 +308,12 @@ def render_hardening_script(report: AuditReport) -> str:
         return "\n".join(lines) + "\n"
 
     for s in steps:
-        lines.append(f"# --- Step {s.priority}: [{s.check_id}] {s.title} ({s.severity.upper()}) ---")
-        lines.append(f"# Why     : {s.why_it_matters}")
-        lines.append(f"# Caution : {s.caution}")
-        lines.append(f"# Mapping : {s.mapping}")
-        lines.append(f"# Verify  : {s.verify_cmd}")
+        lines.append(f"# --- Step {s.priority}: [{s.check_id}] {s.title} ({s.severity.upper()} | Est. +{s.estimated_gain_pts} pts) ---")
+        lines.append(f"# Why      : {s.why_it_matters}")
+        lines.append(f"# Caution  : {s.caution}")
+        lines.append(f"# Mapping  : {s.mapping}")
+        lines.append(f"# Verify   : {s.verify_cmd}")
+        lines.append(f"# Rollback : {s.rollback_cmd}")
         lines.append(f"# {s.remediation_cmd}")
         lines.append("")
 
