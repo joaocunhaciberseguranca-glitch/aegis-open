@@ -1,4 +1,5 @@
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -10,7 +11,7 @@ from aegis_open.code_audit import (
     render_code_audit_terminal,
     run_code_audit,
 )
-from aegis_open.mcp_privacy import PrivacySanitizer
+from aegis_open.mcp_privacy import InvestigationSanitizerRegistry, PrivacySanitizer
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -225,6 +226,173 @@ class TestV07CodeAuditAndDefensiveMCP(unittest.TestCase):
         # 4. Forbidden/unknown tool is rejected cleanly
         self.assertTrue(responses[3]["result"]["isError"])
         self.assertIn("Unknown or forbidden MCP tool", responses[3]["result"]["content"][0]["text"])
+
+    def test_investigation_scoped_privacy_preserves_correlation_and_isolates_cases(self) -> None:
+        reg = InvestigationSanitizerRegistry(max_scopes=8)
+
+        # Same investigation: Alert 1 and Alert 2 arrive in different entity order
+        san_a1 = reg.get("INC-2026-042", extra_hostnames=["SRV-FIN-09"])
+        alert_1 = san_a1.sanitize_obj(
+            {
+                "hostname_label": "SRV-FIN-09",
+                "user": "alice.costa",
+                "ip": "10.50.1.12",
+                "detail": r"Suspicious script at C:\Users\alice.costa\AppData\stage.ps1",
+                "token": "AKIAIOSFODNN7EXAMPLE",
+            }
+        )
+
+        san_a2 = reg.get("INC-2026-042", extra_hostnames=["SRV-WEB-02", "SRV-FIN-09"])
+        alert_2 = san_a2.sanitize_obj(
+            {
+                "hostname_label": "SRV-WEB-02",
+                "related_host": "SRV-FIN-09",
+                "user": "bob.silva",
+                "detail": "Lateral movement from 10.50.1.12 initiated by alice.costa on SRV-FIN-09",
+            }
+        )
+
+        # Host, user, and private IP placeholders correlate identically within INC-2026-042
+        host_token_a = alert_1["hostname_label"]
+        user_token_a = alert_1["user"]
+        ip_token_a = alert_1["ip"]
+        self.assertRegex(host_token_a, r"^\[HOST_[0-9A-F]{6}\]$")
+        self.assertRegex(user_token_a, r"^\[USER_[0-9A-F]{6}\]$")
+        self.assertRegex(ip_token_a, r"^\[PRIV_IP_[0-9A-F]{6}\]$")
+        self.assertEqual(alert_1["token"], "[SECRET_REDACTED]")
+        self.assertIn(user_token_a, alert_1["detail"])
+        self.assertEqual(alert_2["related_host"], host_token_a)
+        self.assertIn(host_token_a, alert_2["detail"])
+        self.assertIn(user_token_a, alert_2["detail"])
+        self.assertIn(ip_token_a, alert_2["detail"])
+        self.assertNotEqual(alert_2["hostname_label"], host_token_a)
+        self.assertNotEqual(alert_2["user"], user_token_a)
+
+        # Unrelated investigation: identical entities receive fresh unlinkable tokens
+        san_b = reg.get("INC-2026-099", extra_hostnames=["SRV-FIN-09"])
+        alert_other_case = san_b.sanitize_obj(
+            {
+                "hostname_label": "SRV-FIN-09",
+                "user": "alice.costa",
+                "ip": "10.50.1.12",
+            }
+        )
+        self.assertNotEqual(alert_other_case["hostname_label"], host_token_a)
+        self.assertNotEqual(alert_other_case["user"], user_token_a)
+        self.assertNotEqual(alert_other_case["ip"], ip_token_a)
+
+        # Zero raw PII/host leakage across all sanitized alerts
+        combined = json.dumps([alert_1, alert_2, alert_other_case])
+        for raw_secret in ("SRV-FIN-09", "SRV-WEB-02", "alice.costa", "bob.silva", "10.50.1.12", "AKIAIOSFODNN7EXAMPLE"):
+            self.assertNotIn(raw_secret, combined)
+
+        with self.assertRaises(ValueError):
+            reg.get("X" * 129)
+
+    def test_defensive_mcp_server_investigation_scoped_correlation_across_calls(self) -> None:
+        base_audit = json.loads(
+            (PROJECT_ROOT / "samples" / "sample_windows_insecure.json").read_text(encoding="utf-8")
+        )
+        base_hunt = json.loads(
+            (PROJECT_ROOT / "samples" / "sample_hunt_windows_suspicious.json").read_text(encoding="utf-8")
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # Align both snapshots on the same host and same user path
+            base_audit["hostname_label"] = "SRV-FIN-09"
+            base_audit.setdefault("checks", {})["suspicious_startup_entries"] = [
+                r"HKCU\Run::Sync = C:\Users\alice.costa\AppData\Local\Temp\sync.exe"
+            ]
+            audit_path = root / "audit_srv.json"
+            audit_path.write_text(json.dumps(base_audit), encoding="utf-8")
+
+            base_hunt["hostname_label"] = "SRV-FIN-09"
+            base_hunt.setdefault("hunt_data", {})["suspicious_run_keys"] = [
+                r"HKCU\Run::Updater = powershell -nop -w hidden -file C:\Users\alice.costa\Downloads\drop.ps1"
+            ]
+            hunt_path = root / "hunt_srv.json"
+            hunt_path.write_text(json.dumps(base_hunt), encoding="utf-8")
+
+            requests = [
+                {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
+                {
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "aegis_audit_local",
+                        "arguments": {
+                            "snapshot_path": str(audit_path),
+                            "sanitize": True,
+                            "investigation_id": "INC-2026-A",
+                        },
+                    },
+                },
+                {
+                    "jsonrpc": "2.0",
+                    "id": 3,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "aegis_hunt_local",
+                        "arguments": {
+                            "snapshot_path": str(hunt_path),
+                            "sanitize": True,
+                            "investigation_id": "INC-2026-A",
+                        },
+                    },
+                },
+                {
+                    "jsonrpc": "2.0",
+                    "id": 4,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "aegis_audit_local",
+                        "arguments": {
+                            "snapshot_path": str(audit_path),
+                            "sanitize": True,
+                            "investigation_id": "INC-2026-B",
+                        },
+                    },
+                },
+            ]
+            proc = subprocess.run(
+                [sys.executable, str(PROJECT_ROOT / "deploy" / "aegis_mcp_server.py")],
+                input="\n".join(json.dumps(r) for r in requests) + "\n",
+                cwd=str(PROJECT_ROOT),
+                capture_output=True,
+                text=True,
+                timeout=20,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            responses = [json.loads(ln) for ln in proc.stdout.splitlines() if ln.strip()]
+            self.assertEqual(len(responses), 4)
+
+            p_audit_a = json.loads(responses[1]["result"]["content"][0]["text"])
+            p_hunt_a = json.loads(responses[2]["result"]["content"][0]["text"])
+            p_audit_b = json.loads(responses[3]["result"]["content"][0]["text"])
+
+            self.assertEqual(p_audit_a["_privacy_scope"], "investigation:INC-2026-A")
+            self.assertEqual(p_hunt_a["_privacy_scope"], "investigation:INC-2026-A")
+            self.assertEqual(p_audit_b["_privacy_scope"], "investigation:INC-2026-B")
+
+            # Same host correlates across audit & hunt in INC-2026-A
+            self.assertEqual(p_audit_a["hostname_label"], p_hunt_a["hostname_label"])
+            # Unrelated case INC-2026-B gets a different host placeholder
+            self.assertNotEqual(p_audit_a["hostname_label"], p_audit_b["hostname_label"])
+
+            # Same user correlates across audit & hunt in INC-2026-A
+            raw_hunt_a = json.dumps(p_hunt_a)
+            raw_audit_a = json.dumps(p_audit_a)
+            self.assertNotIn("SRV-FIN-09", raw_audit_a + raw_hunt_a + json.dumps(p_audit_b))
+            self.assertNotIn("alice.costa", raw_audit_a + raw_hunt_a + json.dumps(p_audit_b))
+
+            # Extract the USER placeholder from hunt evidence and confirm audit carries the exact same token
+            hunt_users = set(re.findall(r"\[USER_[0-9A-F]{6}\]", raw_hunt_a))
+            audit_users = set(re.findall(r"\[USER_[0-9A-F]{6}\]", raw_audit_a))
+            self.assertEqual(len(hunt_users), 1)
+            self.assertEqual(hunt_users, audit_users)
 
 
 if __name__ == "__main__":

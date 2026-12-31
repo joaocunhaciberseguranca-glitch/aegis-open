@@ -5,6 +5,10 @@ Zero external dependencies, zero open network ports, strictly read-only allowlis
 Never executes arbitrary shell commands and automatically sanitizes sensitive hostnames,
 usernames, private IPs, emails, and tokens before returning results to any LLM.
 
+Placeholders are scoped to the active MCP session or explicit ``investigation_id`` so
+identical hosts, users, and private IPs correlate consistently across multiple alerts
+within the same investigation while remaining unlinkable across unrelated cases.
+
 Run:
     python deploy/aegis_mcp_server.py
 """
@@ -27,11 +31,20 @@ from aegis_open.collectors import collect_local_snapshot, load_snapshot_file
 from aegis_open.fim import FIMStore
 from aegis_open.grc_report import build_grc_dossier
 from aegis_open.hardening import build_hardening_plan
-from aegis_open.mcp_privacy import PrivacySanitizer
+from aegis_open.mcp_privacy import InvestigationSanitizerRegistry
 from aegis_open.rootkit_hunt import load_hunt_snapshot, run_local_hunt
 from aegis_open.rules import evaluate_snapshot
 
 PROTOCOL_VERSION = "2024-11-05"
+
+_INVESTIGATION_ID_PROP: dict[str, Any] = {
+    "type": "string",
+    "description": (
+        "Optional investigation/case ID (e.g., 'INC-2026-042'). Keeps host, user, and "
+        "private IP placeholders consistent across alerts in the same investigation "
+        "while isolating them with an ephemeral salt from unrelated cases."
+    ),
+}
 
 TOOLS_SPEC: list[dict[str, Any]] = [
     {
@@ -45,6 +58,7 @@ TOOLS_SPEC: list[dict[str, Any]] = [
             "properties": {
                 "snapshot_path": {"type": "string", "description": "Optional path to an offline audit JSON snapshot."},
                 "sanitize": {"type": "boolean", "default": True, "description": "Redact hostnames, usernames, private IPs & secrets (default: true)."},
+                "investigation_id": _INVESTIGATION_ID_PROP,
             },
         },
     },
@@ -59,6 +73,7 @@ TOOLS_SPEC: list[dict[str, Any]] = [
             "properties": {
                 "snapshot_path": {"type": "string", "description": "Optional path to an offline hunt JSON snapshot."},
                 "sanitize": {"type": "boolean", "default": True},
+                "investigation_id": _INVESTIGATION_ID_PROP,
             },
         },
     },
@@ -70,6 +85,7 @@ TOOLS_SPEC: list[dict[str, Any]] = [
             "properties": {
                 "snapshot_path": {"type": "string", "description": "Optional path to an offline audit JSON snapshot."},
                 "sanitize": {"type": "boolean", "default": True},
+                "investigation_id": _INVESTIGATION_ID_PROP,
             },
         },
     },
@@ -85,6 +101,7 @@ TOOLS_SPEC: list[dict[str, Any]] = [
             "properties": {
                 "target_path": {"type": "string", "description": "Local file or directory path to inspect (read-only)."},
                 "sanitize": {"type": "boolean", "default": True},
+                "investigation_id": _INVESTIGATION_ID_PROP,
             },
         },
     },
@@ -96,6 +113,7 @@ TOOLS_SPEC: list[dict[str, Any]] = [
             "properties": {
                 "db_path": {"type": "string", "description": "Optional custom SQLite DB path."},
                 "sanitize": {"type": "boolean", "default": True},
+                "investigation_id": _INVESTIGATION_ID_PROP,
             },
         },
     },
@@ -115,16 +133,28 @@ TOOLS_SPEC: list[dict[str, Any]] = [
                 "audit_snapshot_path": {"type": "string"},
                 "hunt_snapshot_path": {"type": "string"},
                 "sanitize": {"type": "boolean", "default": True},
+                "investigation_id": _INVESTIGATION_ID_PROP,
             },
         },
     },
 ]
 
+_DEFAULT_REGISTRY = InvestigationSanitizerRegistry()
 
-def execute_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
+
+def execute_tool(
+    name: str,
+    arguments: dict[str, Any] | None = None,
+    *,
+    registry: InvestigationSanitizerRegistry | None = None,
+) -> dict[str, Any]:
     """Execute one strictly allowlisted read-only defensive tool and return sanitized JSON payload."""
     args = arguments if isinstance(arguments, dict) else {}
     do_sanitize = bool(args.get("sanitize", True))
+    raw_inv_id = args.get("investigation_id")
+    if raw_inv_id is not None and not isinstance(raw_inv_id, str):
+        raise ValueError("'investigation_id' must be a string.")
+    investigation_id = raw_inv_id.strip() if isinstance(raw_inv_id, str) else None
 
     if name == "aegis_audit_local":
         snap_p = args.get("snapshot_path")
@@ -196,9 +226,11 @@ def execute_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[str
         raise ValueError(f"Unknown or forbidden MCP tool: {name!r}")
 
     if do_sanitize:
-        sanitizer = PrivacySanitizer(extra_hostnames=extra_hosts)
+        active_registry = registry or _DEFAULT_REGISTRY
+        sanitizer = active_registry.get(investigation_id, extra_hostnames=extra_hosts)
         payload = sanitizer.sanitize_obj(payload)
         payload["_privacy_sanitized"] = True
+        payload["_privacy_scope"] = sanitizer.scope_id
         payload["_redaction_counts"] = sanitizer.stats()
     else:
         payload["_privacy_sanitized"] = False
@@ -206,7 +238,11 @@ def execute_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[str
     return payload
 
 
-def handle_jsonrpc_request(req: dict[str, Any]) -> dict[str, Any] | None:
+def handle_jsonrpc_request(
+    req: dict[str, Any],
+    *,
+    registry: InvestigationSanitizerRegistry | None = None,
+) -> dict[str, Any] | None:
     """Handle a single MCP JSON-RPC 2.0 message and return response dict (or None for notifications)."""
     method = req.get("method")
     req_id = req.get("id")
@@ -240,7 +276,7 @@ def handle_jsonrpc_request(req: dict[str, Any]) -> dict[str, Any] | None:
         tool_name = str(params.get("name") or "")
         tool_args = params.get("arguments") or {}
         try:
-            result_obj = execute_tool(tool_name, tool_args)
+            result_obj = execute_tool(tool_name, tool_args, registry=registry)
             return {
                 "jsonrpc": "2.0",
                 "id": req_id,
@@ -268,6 +304,7 @@ def handle_jsonrpc_request(req: dict[str, Any]) -> dict[str, Any] | None:
 
 def serve_stdio() -> int:
     """Run newline-delimited JSON-RPC 2.0 MCP loop on stdin/stdout (zero network ports)."""
+    session_registry = InvestigationSanitizerRegistry()
     for raw_line in sys.stdin:
         line = raw_line.strip()
         if not line:
@@ -283,7 +320,7 @@ def serve_stdio() -> int:
                 "error": {"code": -32700, "message": f"Parse error: {exc}"},
             }
         else:
-            resp = handle_jsonrpc_request(req)
+            resp = handle_jsonrpc_request(req, registry=session_registry)
 
         if resp is not None:
             sys.stdout.write(json.dumps(resp, ensure_ascii=False) + "\n")
