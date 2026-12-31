@@ -119,6 +119,7 @@ python -m aegis_open.cli sbom --out-json host_inventory.cdx.json
 
 ## Documentation & Governance
 - **Board / CISO Executive Briefing & Regulatory Pathway (ISO 27001 / NIS2 / EU CRA / EUCC):** [docs/EXECUTIVE_ARCHITECTURE_CISO_BOARD.md](./docs/EXECUTIVE_ARCHITECTURE_CISO_BOARD.md)
+- **Purple Team & Pentest Retest Workflow (SARIF / FlawTrail / DefectDojo / MITRE Navigator / MCP):** [docs/PURPLE_TEAM_AND_PENTEST_WORKFLOW.md](./docs/PURPLE_TEAM_AND_PENTEST_WORKFLOW.md)
 - **Lab Validation & Benchmark Protocol:** [docs/LAB_VALIDATION_AND_BENCHMARK.md](./docs/LAB_VALIDATION_AND_BENCHMARK.md)
 - **Security Policy (CVD) · Changelog · Contributing:** [SECURITY.md](./SECURITY.md) · [CHANGELOG.md](./CHANGELOG.md) · [CONTRIBUTING.md](./CONTRIBUTING.md)
 
