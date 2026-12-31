@@ -167,6 +167,25 @@ class TestBehavioralNDR(unittest.TestCase):
         self.assertEqual(report.alerts, [])
         self.assertEqual(report.extracted_iocs, [])
 
+        # Standard OS connectivity checks (e.g. Ubuntu NetworkManager 5-min beacon) must not trigger C2 beacon FP
+        os_beacon_events = [
+            NormalizedEvent(
+                source="suricata",
+                event_type="http",
+                timestamp_utc="2026-12-31T20:30:00+00:00",
+                epoch_ts=base_ts + i * 300.0,
+                src_ip="192.168.1.120",
+                dst_ip="91.189.91.59",
+                dst_port=80,
+                domain="connectivity-check.ubuntu.com",
+            )
+            for i in range(7)
+        ]
+        os_report = analyze_ndr_events(
+            os_beacon_events, {"suricata": len(os_beacon_events)}, skipped_lines=0, store=None, learn=False
+        )
+        self.assertEqual(os_report.alerts, [])
+
 
 if __name__ == "__main__":
     unittest.main()

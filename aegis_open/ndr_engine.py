@@ -23,6 +23,19 @@ from .ndr_models import NDRAlert, NDRReport, NormalizedEvent
 
 COMMON_SAFE_PORTS = frozenset({53, 80, 123, 443})
 
+# Standard OS captive-portal / connectivity health checks that beacon periodically by design
+OS_CONNECTIVITY_CHECK_DOMAINS = frozenset(
+    {
+        "connectivity-check.ubuntu.com",
+        "nmcheck.gnome.org",
+        "msftconnecttest.com",
+        "www.msftconnecttest.com",
+        "captive.apple.com",
+        "connectivitycheck.gstatic.com",
+        "detectportal.firefox.com",
+    }
+)
+
 
 INTERNAL_NETWORKS = (
     ipaddress.ip_network("10.0.0.0/8"),
@@ -100,6 +113,8 @@ def _detect_beaconing(events: list[NormalizedEvent]) -> list[NDRAlert]:
             continue
         target = ev.domain or ev.dst_ip
         if not ev.src_ip or not target:
+            continue
+        if ev.domain and ev.domain.lower().strip(".") in OS_CONNECTIVITY_CHECK_DOMAINS:
             continue
         if ev.dst_ip and not is_external_ip(ev.dst_ip) and not ev.domain:
             continue

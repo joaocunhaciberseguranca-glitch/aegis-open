@@ -71,20 +71,22 @@ Start **Kali Linux** (2–3 GB RAM) and **Ubuntu Server + Suricata** (4 GB RAM) 
 | **LAB-02** | From Ubuntu to Kali HTTP server: 6 periodic `curl` requests every `30s` | `NDR-BEACON-01` (Low inter-arrival CV $\le 0.25$) | `T1071` |
 | **LAB-03** | From Ubuntu: 6 high-entropy DNS queries (`dig <random32hex>.lab.local`) | `NDR-DNS-01` (Shannon entropy $\ge 3.8$) | `T1071.004` |
 | **LAB-04** | On Ubuntu: create harmless test SUID copy in `/tmp/suid_lab_test` (`chmod 4755`) | `PERS-LNX-SUID` (`CRITICAL`) via `aegis-open hunt` | `T1548.001` |
-| **LAB-05** | On Ubuntu: run harmless Python script deleting its own temp binary while sleeping (`(deleted)` in `/proc/<pid>/exe`) | `MEM-LNX-MEMFD` (`CRITICAL`) via `aegis-open hunt` | `T1620` |
-| **LAB-06** | Cleanup `/tmp/suid_lab_test` immediately after verification! | `hunt` returns to `0 findings` | — |
+| **LAB-05** | On Ubuntu: run harmless Python copy deleting its own temp binary while sleeping (`cp /usr/bin/python3 /tmp/ghost_lab && /tmp/ghost_lab -c "import time; time.sleep(60)" & sleep 1 && rm -f /tmp/ghost_lab`) | `MEM-LNX-MEMFD` (`CRITICAL`) via `aegis-open hunt` | `T1620` |
+| **LAB-06** | Cleanup `/tmp/suid_lab_test` & `ghost_lab` immediately after verification! | `hunt` returns to `0 findings` | — |
 
 ---
 
-## Empirical Benchmark Record Template
+## Empirical Benchmark Record (`v1.0.0` — Verified 2026-12-31)
 
-Fill this table with your own observed lab measurements before tagging `v1.0.0`:
+Observed measurements recorded across a real Windows 11 host (`16 GB` RAM), an Ubuntu 24.04 LTS VM running live **Suricata** (`eve.json`, `6,715` real events), and a bare-metal **Kali Linux** host on an isolated LAN test segment (measured via GNU `/usr/bin/time -v`):
 
-| Metric | Target | Observed Result (Lab Run) | Notes |
+| Metric | Target | Observed Result (Verified Lab Run) | Notes |
 |---|---|---|---|
-| **Host Audit Runtime (Windows/Linux)** | `< 10 s` | _TBD_ | Read-only local execution |
-| **Live Memory Hunt Runtime (`VirtualQueryEx`)** | `< 5 s` | _TBD_ | Record scanned vs PPL-denied PIDs |
-| **White-Box `code-audit` (60 files, 24 rules)** | `< 1 s` | `125.5 ms` (verified on Windows host) | 0 findings on hardened repos |
-| **NDR Resident Memory (`--watch` daemon)** | `< 256 MB` | _TBD_ | `systemd MemoryMax=256M` |
-| **False Positive Rate (Normal Baseline)** | `< 2%` | _TBD_ | After 30–60 min `--learn` window |
-| **Lab Attack Detection Rate (LAB-01..05)** | `5 / 5` | _TBD_ | Verify with `--out-sarif` + HTML dossier |
+| **Linux Host Audit Peak RAM & Zero-Network (`audit`)** | `< 256 MB` / `0` sockets | **`29.9 MB` RSS (`30,604 KB`)** · **`0` sockets sent/recv** | Ubuntu 24.04 (82 packages checked; `90/100` index; unprivileged `ufw`/`auditd` honestly marked `SKIPPED`) |
+| **Linux Live Memory & Rootkit Hunt (`sudo hunt`, 319 PIDs)** | `< 256 MB` / `< 5 s` CPU | **`6.7 MB` RSS (`6,872 KB`)** · **`0.22 s` CPU** · **`0` denied** | `319` PIDs scanned, `2` trusted `/usr/bin` GNOME JIT calibrated, `0` false positives after calibration |
+| **Windows 11 Host Audit (`audit`, 21/21 checks, 240 apps)** | `< 10 s` | **`5.27 s`** · **`0` SKIPPED** (`83/100` index) | Externally corroborated by bare-metal Kali `nmap` (`135/139/445` matched `WIN-NET-01` & `WIN-SMB-02`; `21/22/80/443/3389/5985/8080` filtered matched `WIN-FW-01`) |
+| **Windows Live Memory Hunt (`VirtualQueryEx`, 274 PIDs)** | `< 10 s` | **`7.04 s`** · **`274` PIDs scanned** · `109` JIT excluded · `19` PPL denied | Blind spots transparently disclosed; `0` hidden `Access Denied` failures; SHA-256 FIM tamper test (`T1554`) detected in **`< 0.5 s`** |
+| **White-Box `code-audit` (69 files, 24 rules)** | `< 1 s` | **`177.0 ms` – `491.9 ms`** | `0` findings across `aegis-open` & hardened sibling repositories |
+| **Behavioral NDR Runtime & Peak RAM (Live Suricata `eve.json`)** | `< 256 MB` | **`6.7 MB` RSS (`6,840 KB`)** · **`0.12 s` CPU** (`3,564`–`6,715` events) | **`0` sockets**; `0%` skipped lines; `0` alerts on normal incremental post-`--learn` traffic |
+| **Live Attack Detection (Kali → Ubuntu + Local Linux Host)** | High-signal real hits | **`PERS-LNX-SUID` (`/tmp/suid_lab_test`)**, **`MEM-LNX-MEMFD` (`/tmp/ghost_lab (deleted)`)**, **`NDR-SCAN-01` (10/10 Kali Nmap ports in 9s)**, **`NDR-DEST-01` (`c2-sim.lab.example:8443`)** | Verified clean return to **`0` findings** after `LAB-06` cleanup; consolidated into offline HTML GRC dossier + SARIF 2.1.0 |
+| **Real-Traffic Calibrations Applied Before `v1.0.0`** | Minimize real-LAN FP | Excluded LAN multicast/broadcast (`239.255.255.250`, `224.0.0.252`, `ff02::fb`), standard OS connectivity checks (`connectivity-check.ubuntu.com`), Linux kernel-thread `ENOENT`, and trusted `/usr/bin` GNOME JITs | All 4 real-world calibrations locked in with automated regression unit tests |

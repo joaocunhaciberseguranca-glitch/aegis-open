@@ -1,4 +1,4 @@
-# `aegis-open` — Lightweight, Offline-First Security Auditor, RBVM, FIM, Memory Hunter, Behavioral NDR, GRC Dossier & Defensive MCP (`v0.9.0` — v1.0 RC)
+# `aegis-open` — Lightweight, Offline-First Security Auditor, RBVM, FIM, Memory Hunter, Behavioral NDR, GRC Dossier & Defensive MCP (`v1.0.0`)
 
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/19088/badge)](https://www.bestpractices.dev/projects/19088)
 [![CI](https://github.com/joaocunhaciberseguranca-glitch/aegis-open/actions/workflows/ci.yml/badge.svg)](https://github.com/joaocunhaciberseguranca-glitch/aegis-open/actions/workflows/ci.yml)

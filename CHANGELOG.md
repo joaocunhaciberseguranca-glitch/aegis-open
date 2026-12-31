@@ -2,6 +2,16 @@
 
 All notable changes to `aegis-open` are documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [1.0.0] - 2026-12-31
+### Added
+- **Investigation-Scoped MCP Privacy (`aegis_open/mcp_privacy.py`, `deploy/aegis_mcp_server.py`):** Added `InvestigationSanitizerRegistry` and optional `investigation_id` across all 6 read-only MCP tools. Identical hosts, users, and private IPs correlate consistently across consecutive tool calls inside the same investigation using in-memory HMAC-SHA256 tokens (`[HOST_XXXXXX]`, `[USER_XXXXXX]`), while fresh ephemeral 128-bit CSPRNG salts guarantee zero cross-case linkability (and credentials stay irreversibly `[SECRET_REDACTED]`).
+- **Purple Team & Pentest Retest Workflow (`docs/PURPLE_TEAM_AND_PENTEST_WORKFLOW.md`):** Documented 3-phase Baseline → Blue vs. Red Validation → Automated Retest (`diff`) workflow with drop-in SARIF 2.1.0 interoperability for FlawTrail, OWASP DefectDojo, GitHub Code Scanning, and MITRE ATT&CK Navigator.
+- **Empirical Multi-Host Lab Validation (`docs/LAB_VALIDATION_AND_BENCHMARK.md`):** Completed live lab validation across Windows host, Ubuntu 24.04 Desktop + Suricata (`6,715` live events), and bare-metal Kali Linux (`PERS-LNX-SUID`, `MEM-LNX-MEMFD`, `NDR-SCAN-01` 10/10 ports, `NDR-DEST-01`, `< 30 MB` peak RSS, `0` core sockets).
+
+### Fixed & Calibrated (Real Lab Findings)
+- **Behavioral NDR Multicast/Broadcast & OS Connectivity Calibration (`aegis_open/ndr_engine.py`):** Excluded LAN multicast/broadcast traffic (SSDP `239.255.255.250`, LLMNR `224.0.0.252`, IPv6 mDNS `ff02::fb`, `255.255.255.255`) from external C2/IoC classification and excluded standard OS connectivity-check domains (`connectivity-check.ubuntu.com`, `msftconnecttest.com`, `captive.apple.com`, etc.) from `NDR-BEACON-01`.
+- **Linux Volatile Memory Calibration (`aegis_open/memory_hunt.py`):** Separated `PermissionError` from `FileNotFoundError` (`ENOENT` on Linux kernel threads) so `sudo hunt` reports `0` false denied PIDs, and calibrated trusted `/usr/bin`/`/usr/libexec` GNOME/GTK4 desktop JIT processes (`gnome-session-i`, `ptyxis`, `gnome-shell`, etc.) while keeping `/tmp`, `/home`, and `(deleted)` binaries strictly monitored.
+
 ## [0.9.0] - 2026-12-30 (v1.0 Release Candidate)
 ### Added
 - **CycloneDX 1.5 SBOM Generator (`aegis_open/sbom.py`, `aegis-open sbom`):** Zero-dependency SBOM generation for local projects (`--project`) and monitored hosts (`--snapshot` / live) supporting EU CRA and NIS2 Art. 21(2)(d) supply-chain requirements.

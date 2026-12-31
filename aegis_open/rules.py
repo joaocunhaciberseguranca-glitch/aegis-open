@@ -111,7 +111,7 @@ def _evaluate_windows(checks: dict[str, object]) -> list[Finding]:
     elif val is True:
         out.append(Finding("WIN-AUD-01", "Command-Line Process Auditing (Event ID 4688)", "PASS", "medium", "logging", "Process creation command-line auditing is enabled.", "No action required.", "CIS 8.5", "A.8.15", "Art. 21(2)(b)"))
     else:
-        out.append(Finding("WIN-AUD-01", "Command-Line Process Auditing (Event ID 4688)", "SUGGESTION", "medium", "logging", "Command-line arguments are not logged in Windows Security Event 4688.", "New-Item -Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System\\Audit' -Force | Out-Null; Set-ItemProperty -Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System\\Audit' -Name ProcessCreationIncludeCmdLine_Enabled -Value 1", "CIS 8.5", "A.8.15", "Art. 21(2)(b)"))
+        out.append(Finding("WIN-AUD-01", "Command-Line Process Auditing (Event ID 4688)", "SUGGESTION", "medium", "logging", "Command-line arguments are not logged in Windows Security Event 4688.", 'reg add "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System\\Audit" /v ProcessCreationIncludeCmdLine_Enabled /t REG_DWORD /d 1 /f', "CIS 8.5", "A.8.15", "Art. 21(2)(b)"))
 
     # WIN-SYS-01: Sysmon telemetry installed
     val = checks.get("sysmon_installed")
