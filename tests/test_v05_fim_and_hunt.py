@@ -12,7 +12,10 @@ from aegis_open.fim import (
     render_fim_markdown,
     render_fim_terminal,
 )
-from aegis_open.memory_hunt import _is_likely_benign_rwx_process
+from aegis_open.memory_hunt import (
+    _is_likely_benign_linux_rwx_process,
+    _is_likely_benign_rwx_process,
+)
 from aegis_open.navigator import build_navigator_layer
 from aegis_open.rootkit_hunt import (
     evaluate_hunt_snapshot,
@@ -265,6 +268,12 @@ class TestV05FIMAndHunt(unittest.TestCase):
                 4 * 1024,
             )
         )
+        # Linux desktop GNOME/GTK4 calibration: trusted /usr paths only, never /tmp or deleted binaries
+        self.assertTrue(_is_likely_benign_linux_rwx_process("ptyxis", "/usr/bin/ptyxis"))
+        self.assertTrue(_is_likely_benign_linux_rwx_process("gnome-session-i", "/usr/libexec/gnome-session-init-worker"))
+        self.assertFalse(_is_likely_benign_linux_rwx_process("ptyxis", "/tmp/ptyxis"))
+        self.assertFalse(_is_likely_benign_linux_rwx_process("ptyxis", "/usr/bin/ptyxis (deleted)"))
+        self.assertFalse(_is_likely_benign_linux_rwx_process("bash", "/usr/bin/bash"))
 
     def test_hunt_local_smoke_readonly(self) -> None:
         rep = run_local_hunt()

@@ -6,7 +6,8 @@ import unittest
 from pathlib import Path
 
 from aegis_open.ndr_baseline import NDRBaselineStore
-from aegis_open.ndr_engine import analyze_ndr_events, shannon_entropy
+from aegis_open.ndr_engine import analyze_ndr_events, is_external_ip, shannon_entropy
+from aegis_open.ndr_models import NormalizedEvent
 from aegis_open.ndr_parsers import load_events_from_files
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -111,6 +112,60 @@ class TestBehavioralNDR(unittest.TestCase):
             self.assertGreaterEqual(len(parsed["alerts"]), 6)
             iocs_lines = [ln.strip() for ln in out_iocs.read_text(encoding="utf-8").splitlines() if ln.strip()]
             self.assertIn("203.0.113.55", iocs_lines)
+
+    def test_multicast_and_broadcast_traffic_ignored_as_external_c2(self) -> None:
+        # Multicast (SSDP 239.255.255.250, LLMNR 224.0.0.252, IPv6 mDNS ff02::fb) and broadcast must NOT fire external C2/DEST/IoC alerts
+        for non_ext in ("239.255.255.250", "224.0.0.252", "255.255.255.255", "ff02::fb", "192.168.1.70"):
+            self.assertFalse(is_external_ip(non_ext))
+        self.assertTrue(is_external_ip("203.0.113.55"))
+
+        events = []
+        base_ts = 1_767_212_800.0
+        for i in range(10):
+            ts = base_ts + i * 120.0
+            events.append(
+                NormalizedEvent(
+                    source="suricata",
+                    event_type="flow",
+                    timestamp_utc="2026-12-31T20:30:00+00:00",
+                    epoch_ts=ts,
+                    src_ip="192.168.1.70",
+                    dst_ip="239.255.255.250",
+                    dst_port=1900,
+                    bytes_out=1500,
+                    bytes_in=0,
+                )
+            )
+            events.append(
+                NormalizedEvent(
+                    source="suricata",
+                    event_type="flow",
+                    timestamp_utc="2026-12-31T20:30:00+00:00",
+                    epoch_ts=ts,
+                    src_ip="fe80::1",
+                    dst_ip="ff02::fb",
+                    dst_port=5353,
+                    bytes_out=400,
+                    bytes_in=0,
+                )
+            )
+        events.append(
+            NormalizedEvent(
+                source="suricata",
+                event_type="flow",
+                timestamp_utc="2026-12-31T20:30:00+00:00",
+                epoch_ts=base_ts,
+                src_ip="192.168.1.70",
+                dst_ip="224.0.0.252",
+                dst_port=5355,
+                bytes_out=150,
+                bytes_in=0,
+            )
+        )
+
+        report = analyze_ndr_events(events, {"suricata": len(events)}, skipped_lines=0, store=None, learn=False)
+        self.assertEqual(report.alerts, [])
+        self.assertEqual(report.extracted_iocs, [])
 
 
 if __name__ == "__main__":

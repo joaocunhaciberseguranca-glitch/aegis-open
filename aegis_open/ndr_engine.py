@@ -57,11 +57,22 @@ def is_external_ip(ip_str: str) -> bool:
         return False
     try:
         ip = ipaddress.ip_address(ip_str)
-        if ip.is_multicast or ip.is_unspecified:
+        if ip.is_multicast or ip.is_unspecified or ip_str == "255.255.255.255":
             return False
         return not is_internal_ip(ip_str)
     except ValueError:
         return False
+
+
+def _is_external_ioc(value: str) -> bool:
+    """Return True for valid domains or routable external IPs (never RFC1918/multicast/broadcast)."""
+    if not value:
+        return False
+    try:
+        ipaddress.ip_address(value)
+    except ValueError:
+        return True
+    return is_external_ip(value)
 
 
 def shannon_entropy(text: str) -> float:
@@ -90,7 +101,7 @@ def _detect_beaconing(events: list[NormalizedEvent]) -> list[NDRAlert]:
         target = ev.domain or ev.dst_ip
         if not ev.src_ip or not target:
             continue
-        if ev.dst_ip and is_internal_ip(ev.dst_ip) and not ev.domain:
+        if ev.dst_ip and not is_external_ip(ev.dst_ip) and not ev.domain:
             continue
         buckets[(ev.src_ip, target)].append(ev)
 
@@ -132,7 +143,7 @@ def _detect_beaconing(events: list[NormalizedEvent]) -> list[NDRAlert]:
                     first_seen_utc=evs_sorted[0].timestamp_utc,
                     last_seen_utc=evs_sorted[-1].timestamp_utc,
                     recommended_action=f"Inspect process on {src_ip} contacting {target}; validate before blocking in firewall/aegis-ioc-portal.",
-                    iocs=sorted({x for x in iocs if x and not is_internal_ip(x)}),
+                    iocs=sorted({x for x in iocs if _is_external_ioc(x)}),
                 )
             )
     return alerts
@@ -145,7 +156,7 @@ def _detect_exfiltration(events: list[NormalizedEvent], store: NDRBaselineStore 
         if ev.bytes_out <= 0 or not ev.src_ip:
             continue
         target = ev.domain or ev.dst_ip
-        if not target or (ev.dst_ip and is_internal_ip(ev.dst_ip) and not ev.domain):
+        if not target or (ev.dst_ip and not is_external_ip(ev.dst_ip) and not ev.domain):
             continue
         buckets[(ev.src_ip, target)].append(ev)
 
@@ -198,7 +209,7 @@ def _detect_exfiltration(events: list[NormalizedEvent], store: NDRBaselineStore 
                     first_seen_utc=evs_sorted[0].timestamp_utc,
                     last_seen_utc=evs_sorted[-1].timestamp_utc,
                     recommended_action=f"Verify authorized backup/cloud sync on {src_ip}; isolate host or block {target} if unauthorized.",
-                    iocs=sorted({x for x in iocs if x and not is_internal_ip(x)}),
+                    iocs=sorted({x for x in iocs if _is_external_ioc(x)}),
                 )
             )
     return alerts
@@ -261,7 +272,7 @@ def _detect_rare_destinations(events: list[NormalizedEvent], store: NDRBaselineS
         if ev.source != "suricata" or not ev.src_ip:
             continue
         target = ev.domain or ev.dst_ip
-        if not target or (ev.dst_ip and is_internal_ip(ev.dst_ip) and not ev.domain):
+        if not target or (ev.dst_ip and not is_external_ip(ev.dst_ip) and not ev.domain):
             continue
         grouped[(ev.src_ip, target)].append(ev)
 

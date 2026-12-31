@@ -412,6 +412,34 @@ def collect_windows_memory_data() -> tuple[dict[str, Any], list[str], dict[str, 
     return data, skipped, telemetry
 
 
+LINUX_BENIGN_DESKTOP_RWX_PROCS = frozenset(
+    {
+        "gnome-shell",
+        "gnome-session-i",
+        "gnome-session-b",
+        "ptyxis",
+        "gjs",
+        "gjs-console",
+        "mutter",
+        "webkitwebproces",
+        "xwayland",
+        "xdg-desktop-por",
+        "nautilus",
+    }
+)
+
+LINUX_TRUSTED_BIN_PREFIXES = ("/usr/bin/", "/usr/libexec/", "/usr/lib/", "/snap/")
+
+
+def _is_likely_benign_linux_rwx_process(comm: str, exe_target: str) -> bool:
+    """Suppress known GNOME/GTK4/GLib/Mesa JIT closures ONLY when backed by trusted system paths."""
+    if comm.lower() not in LINUX_BENIGN_DESKTOP_RWX_PROCS:
+        return False
+    if not exe_target or exe_target.startswith("/memfd:") or exe_target.endswith(" (deleted)"):
+        return False
+    return exe_target.startswith(LINUX_TRUSTED_BIN_PREFIXES)
+
+
 def collect_linux_memory_data() -> tuple[dict[str, Any], list[str], dict[str, Any]]:
     """Collect live Linux /proc volatile memory, memfd fileless, RWX, and hidden PID indicators."""
     data: dict[str, Any] = {
@@ -450,12 +478,16 @@ def collect_linux_memory_data() -> tuple[dict[str, Any], list[str], dict[str, An
             comm = f"pid-{pid}"
 
         # 1. Fileless memfd_create or deleted binary executing in RAM
+        exe_target = ""
         try:
             exe_target = os.readlink(entry / "exe")
             if exe_target.startswith("/memfd:") or exe_target.endswith(" (deleted)"):
                 data["memfd_or_deleted_processes"].append(f"{comm} (PID {pid}) -> {exe_target}")
-        except OSError:
+        except PermissionError:
             telemetry["memory_denied_pids"] += 1
+        except (FileNotFoundError, ProcessLookupError, OSError):
+            # Linux kernel threads (kworker, ksoftirqd, etc.) have no user-space /proc/<pid>/exe (ENOENT)
+            exe_target = ""
 
         # 2. Suspicious live cmdline
         try:
@@ -480,9 +512,14 @@ def collect_linux_memory_data() -> tuple[dict[str, Any], list[str], dict[str, An
                     if not backing or backing.startswith("[anon"):
                         anon_rwx += 1
             if anon_rwx > 0:
-                data["rwx_memory_processes"].append(f"{comm} (PID {pid}): {anon_rwx} anonymous rwxp region(s)")
-        except OSError:
+                if _is_likely_benign_linux_rwx_process(comm, exe_target):
+                    telemetry["memory_jit_skipped_pids"] += 1
+                else:
+                    data["rwx_memory_processes"].append(f"{comm} (PID {pid}): {anon_rwx} anonymous rwxp region(s)")
+        except PermissionError:
             telemetry["memory_denied_pids"] += 1
+        except (FileNotFoundError, ProcessLookupError, OSError):
+            continue
 
     if telemetry["memory_denied_pids"] > 0:
         skipped.append(
