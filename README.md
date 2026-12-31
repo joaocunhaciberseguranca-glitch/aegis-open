@@ -3,7 +3,7 @@
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/19088/badge)](https://www.bestpractices.dev/projects/19088)
 [![CI](https://github.com/joaocunhaciberseguranca-glitch/aegis-open/actions/workflows/ci.yml/badge.svg)](https://github.com/joaocunhaciberseguranca-glitch/aegis-open/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
-[![Python 3.11+ | Zero Dependencies](https://img.shields.io/badge/Python-3.11%2B%20%7C%20Zero%20Deps-brightgreen.svg)](#quick-start-python-311-zero-external-dependencies)
+[![Python 3.9+ | Zero Dependencies](https://img.shields.io/badge/Python-3.9%2B%20%7C%20Zero%20Deps-brightgreen.svg)](#quick-start-python-39-zero-external-dependencies)
 
 > **Use only what you need:** Want to audit & harden a Windows, Linux, or macOS machine in 10 seconds? Run `audit` / `harden` — **zero dependencies, zero network, no SIEM or Suricata required**. Add **RBVM (`CVSS + EPSS + CISA KEV`)**, **Cryptographic FIM (`SHA-256`)**, **Persistence & Live Memory Hunting (`hunt`)**, **White-Box Config/IaC Auditing (`code-audit`)**, **24/7 Behavioral NDR**, **Unified GRC Executive Dossier (`report` — ISO 27001 / NIS2 / MaGMa + Offline HTML + SARIF 2.1.0)**, or the **Read-Only Privacy-Preserving Defensive MCP Server** whenever you are ready.
 
@@ -18,7 +18,7 @@
 
 > **Honest Disclaimer:** `aegis-open` is a lightweight open-source defense tool. Audits and hunts are strictly read-only, hardening scripts are dry-run by default, NDR IoC blocking requires human approval, and the software does not by itself certify GDPR, NIS2, or ISO/IEC 27001 compliance.
 
-## Quick Start (Python 3.11+, Zero External Dependencies)
+## Quick Start (Python 3.9+, Zero External Dependencies)
 
 ### 1. Secure-by-Default Auditor (`audit`, `harden`, `diff`, `history`)
 ```powershell
