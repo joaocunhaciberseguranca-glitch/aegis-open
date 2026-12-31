@@ -12,7 +12,7 @@ import sqlite3
 import uuid
 from contextlib import closing
 from dataclasses import asdict, dataclass
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -176,7 +176,7 @@ class FIMStore:
         _restrict_permissions(self.db_path)
 
     def save_baseline(self, name: str, roots: list[Path], records: dict[str, FileRecord]) -> None:
-        now = datetime.now(UTC).isoformat()
+        now = datetime.now(timezone.utc).isoformat()
         roots_list = [str(r.resolve()) for r in roots]
         rec_payload = {k: v.to_dict() for k, v in sorted(records.items())}
         with closing(self._connect()) as conn, conn:
@@ -251,7 +251,7 @@ def init_fim_baseline(
     store.save_baseline(name, targets, records)
     report = FIMReport(
         run_id=f"fim-{uuid.uuid4().hex[:10]}",
-        timestamp_utc=datetime.now(UTC).isoformat(),
+        timestamp_utc=datetime.now(timezone.utc).isoformat(),
         baseline_name=name,
         mode="init",
         scanned_files=len(records),
@@ -336,7 +336,7 @@ def check_fim_baseline(
 
     report = FIMReport(
         run_id=f"fim-{uuid.uuid4().hex[:10]}",
-        timestamp_utc=datetime.now(UTC).isoformat(),
+        timestamp_utc=datetime.now(timezone.utc).isoformat(),
         baseline_name=name,
         mode="check",
         scanned_files=len(current_recs),

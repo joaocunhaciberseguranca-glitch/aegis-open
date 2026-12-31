@@ -7,7 +7,7 @@ name = "aegis-open"
 version = "1.0.0"
 description = "Lightweight, offline-first Secure-by-Default auditor (Lynis-style for Windows & Linux) and modular cyber defense platform."
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.9"
 license = { text = "MIT" }
 dependencies = []
 

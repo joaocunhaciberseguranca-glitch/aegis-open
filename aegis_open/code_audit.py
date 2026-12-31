@@ -16,7 +16,7 @@ import re
 import time
 import uuid
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -673,7 +673,7 @@ def run_code_audit(target: Path, max_files: int = 2000) -> CodeAuditReport:
 
     return CodeAuditReport(
         run_id=f"code-{uuid.uuid4().hex[:10]}",
-        timestamp_utc=datetime.now(UTC).isoformat(),
+        timestamp_utc=datetime.now(timezone.utc).isoformat(),
         target_path=str(resolved),
         scanned_files=scanned,
         findings=findings,

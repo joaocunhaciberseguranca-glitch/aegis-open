@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import uuid
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 
 from .models import AuditReport, Finding, HostSnapshot, compute_hardening_index
 
@@ -429,7 +429,7 @@ def evaluate_snapshot(snapshot: HostSnapshot) -> AuditReport:
 
     return AuditReport(
         run_id=f"aegis-{uuid.uuid4().hex[:10]}",
-        timestamp_utc=datetime.now(UTC).isoformat(),
+        timestamp_utc=datetime.now(timezone.utc).isoformat(),
         os_family=os_fam,
         hostname_label=snapshot.hostname_label,
         hardening_index=compute_hardening_index(findings),

@@ -16,7 +16,7 @@ import math
 import statistics
 import uuid
 from collections import defaultdict
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 
 from .ndr_baseline import NDRBaselineStore
 from .ndr_models import NDRAlert, NDRReport, NormalizedEvent
@@ -416,7 +416,7 @@ def _correlate_multi_signal(events: list[NormalizedEvent], base_alerts: list[NDR
         has_cross_source = ("wazuh" in sigs) or ("dlp" in sigs)
         risk = 96 if (has_cross_source and len(sigs) >= 3) else (92 if has_cross_source else 86)
         times = sorted(entity_times.get(ent, []))
-        first_ts = times[0][1] if times else (base_alerts[0].first_seen_utc if base_alerts else datetime.now(UTC).isoformat())
+        first_ts = times[0][1] if times else (base_alerts[0].first_seen_utc if base_alerts else datetime.now(timezone.utc).isoformat())
         last_ts = times[-1][1] if times else (base_alerts[-1].last_seen_utc if base_alerts else first_ts)
 
         correlated.append(
@@ -472,7 +472,7 @@ def analyze_ndr_events(
 
     report = NDRReport(
         run_id=f"ndr-{uuid.uuid4().hex[:10]}",
-        timestamp_utc=datetime.now(UTC).isoformat(),
+        timestamp_utc=datetime.now(timezone.utc).isoformat(),
         mode=mode,
         sources_ingested=dict(sources_ingested),
         total_events=len(events),

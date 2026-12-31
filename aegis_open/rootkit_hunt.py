@@ -18,7 +18,7 @@ import re
 import sys
 import uuid
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -556,7 +556,7 @@ def evaluate_hunt_snapshot(
     findings.sort(key=lambda f: (-sev_rank[f.severity], f.rule_id))
     return HuntReport(
         run_id=f"hunt-{uuid.uuid4().hex[:10]}",
-        timestamp_utc=datetime.now(UTC).isoformat(),
+        timestamp_utc=datetime.now(timezone.utc).isoformat(),
         os_family=fam,
         hostname_label=hostname_label,
         checks_run=checks_run,

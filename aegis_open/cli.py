@@ -6,7 +6,7 @@ import argparse
 import json
 import sys
 import time
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from . import __version__
@@ -336,7 +336,7 @@ def _run_ndr_cycle(
         events, sources, skipped, new_offsets = load_events_incremental(
             input_paths, offsets, forced_source=args.source
         )
-        now_utc = datetime.now(UTC).isoformat()
+        now_utc = datetime.now(timezone.utc).isoformat()
         for fpath_str, (inode, byte_off) in new_offsets.items():
             store.set_file_offset(Path(fpath_str), inode, byte_off, now_utc)
     else:

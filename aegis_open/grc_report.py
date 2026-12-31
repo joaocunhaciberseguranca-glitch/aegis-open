@@ -14,7 +14,7 @@ from __future__ import annotations
 import html
 import uuid
 from dataclasses import asdict, dataclass
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from . import __version__
@@ -465,7 +465,7 @@ def build_grc_dossier(
 
     return GRCDossier(
         dossier_id=f"grc-{uuid.uuid4().hex[:10]}",
-        timestamp_utc=datetime.now(UTC).isoformat(),
+        timestamp_utc=datetime.now(timezone.utc).isoformat(),
         organization=organization,
         hostname_label=hostname,
         os_family=os_family,

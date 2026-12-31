@@ -10,11 +10,15 @@ from __future__ import annotations
 
 import hashlib
 import re
-import tomllib
 import uuid
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+try:
+    import tomllib  # Python 3.11+
+except ImportError:
+    tomllib = None  # type: ignore[assignment]
 
 from . import __version__
 from .models import HostSnapshot
@@ -40,7 +44,7 @@ def _purl_pypi(name: str, version: str) -> str:
 
 def build_sbom_from_snapshot(snapshot: HostSnapshot) -> dict[str, Any]:
     """Generate a CycloneDX 1.5 SBOM representing installed software on a monitored host."""
-    now = datetime.now(UTC).isoformat()
+    now = datetime.now(timezone.utc).isoformat()
     components: list[dict[str, Any]] = []
     seen: set[tuple[str, str]] = set()
 
@@ -100,21 +104,44 @@ def build_sbom_from_project(project_dir: Path) -> dict[str, Any]:
     pyproject = root / "pyproject.toml"
     if pyproject.is_file():
         try:
-            data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
-            proj = data.get("project") or {}
-            proj_name = str(proj.get("name") or proj_name)
-            proj_version = str(proj.get("version") or proj_version)
-            proj_desc = str(proj.get("description") or proj_desc)
-            lic = proj.get("license")
-            if isinstance(lic, dict):
-                proj_license = str(lic.get("text") or "")
-            elif isinstance(lic, str):
-                proj_license = lic
-            for dep_str in proj.get("dependencies") or []:
-                m = REQ_LINE_RE.match(str(dep_str))
-                if m:
-                    deps[(m.group(1).lower(), m.group(2) or "unpinned")] = "pyproject.toml"
-        except (OSError, tomllib.TOMLDecodeError):
+            raw_toml = pyproject.read_text(encoding="utf-8")
+            if tomllib is not None:
+                data = tomllib.loads(raw_toml)
+                proj = data.get("project") or {}
+                proj_name = str(proj.get("name") or proj_name)
+                proj_version = str(proj.get("version") or proj_version)
+                proj_desc = str(proj.get("description") or proj_desc)
+                lic = proj.get("license")
+                if isinstance(lic, dict):
+                    proj_license = str(lic.get("text") or "")
+                elif isinstance(lic, str):
+                    proj_license = lic
+                for dep_str in proj.get("dependencies") or []:
+                    m = REQ_LINE_RE.match(str(dep_str))
+                    if m:
+                        deps[(m.group(1).lower(), m.group(2) or "unpinned")] = "pyproject.toml"
+            else:
+                # Minimal stdlib fallback for Python 3.9/3.10 without tomllib
+                m_name = re.search(r'(?m)^\s*name\s*=\s*"([^"]+)"', raw_toml)
+                m_ver = re.search(r'(?m)^\s*version\s*=\s*"([^"]+)"', raw_toml)
+                m_desc = re.search(r'(?m)^\s*description\s*=\s*"([^"]+)"', raw_toml)
+                m_lic = re.search(r'(?m)^\s*license\s*=\s*\{\s*text\s*=\s*"([^"]+)"', raw_toml)
+                if m_name:
+                    proj_name = m_name.group(1)
+                if m_ver:
+                    proj_version = m_ver.group(1)
+                if m_desc:
+                    proj_desc = m_desc.group(1)
+                if m_lic:
+                    proj_license = m_lic.group(1)
+                m_deps = re.search(r"(?s)dependencies\s*=\s*\[(.*?)\]", raw_toml)
+                if m_deps:
+                    for dep_item in re.findall(r'"([^"]+)"|\'([^\']+)\'', m_deps.group(1)):
+                        dep_str = dep_item[0] or dep_item[1]
+                        m = REQ_LINE_RE.match(dep_str)
+                        if m:
+                            deps[(m.group(1).lower(), m.group(2) or "unpinned")] = "pyproject.toml"
+        except (OSError, ValueError):
             proj_desc = "Python project SBOM (pyproject.toml unreadable)"
 
     for req_file in sorted(root.glob("requirements*.txt")):
@@ -168,7 +195,7 @@ def build_sbom_from_project(project_dir: Path) -> dict[str, Any]:
         "serialNumber": f"urn:uuid:{uuid.uuid4()}",
         "version": 1,
         "metadata": {
-            "timestamp": datetime.now(UTC).isoformat(),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
             "tools": [
                 {
                     "vendor": "aegis-open",

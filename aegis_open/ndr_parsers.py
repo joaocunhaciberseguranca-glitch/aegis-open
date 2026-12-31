@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +13,7 @@ from .ndr_models import NormalizedEvent
 def parse_timestamp(ts_raw: str | None) -> tuple[str, float]:
     """Parse ISO-8601 / Suricata / Wazuh timestamps into (iso_utc, epoch_seconds)."""
     if not ts_raw or not isinstance(ts_raw, str):
-        now = datetime.now(UTC)
+        now = datetime.now(timezone.utc)
         return now.isoformat(), now.timestamp()
     s = ts_raw.strip()
     if s.endswith("Z"):
@@ -24,11 +24,11 @@ def parse_timestamp(ts_raw: str | None) -> tuple[str, float]:
     try:
         dt = datetime.fromisoformat(s)
         if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=UTC)
-        dt_utc = dt.astimezone(UTC)
+            dt = dt.replace(tzinfo=timezone.utc)
+        dt_utc = dt.astimezone(timezone.utc)
         return dt_utc.isoformat(), dt_utc.timestamp()
     except ValueError:
-        now = datetime.now(UTC)
+        now = datetime.now(timezone.utc)
         return now.isoformat(), now.timestamp()
 
 

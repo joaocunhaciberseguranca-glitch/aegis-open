@@ -12,7 +12,7 @@ import ssl
 import sys
 import urllib.parse
 import urllib.request
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -87,7 +87,7 @@ def main() -> int:
             v["epss"] = round(epss_map[cid], 5)
 
     out_payload = {
-        "updated_utc": datetime.now(UTC).isoformat(),
+        "updated_utc": datetime.now(timezone.utc).isoformat(),
         "sources": ["CISA KEV", "FIRST.org EPSS"],
         "vulnerabilities": vulns,
     }
