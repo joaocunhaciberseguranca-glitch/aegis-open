@@ -112,6 +112,7 @@ def build_grc_dossier(
     fim_dict: dict[str, Any] | None = None,
     hunt_dict: dict[str, Any] | None = None,
     ndr_dict: dict[str, Any] | None = None,
+    triage_dict: dict[str, Any] | None = None,
 ) -> GRCDossier:
     """Consolidate evidence from all provided pillars into a GRC risk assessment dossier."""
     pillars: list[str] = []
@@ -139,12 +140,19 @@ def build_grc_dossier(
             os_family = str(hunt_dict.get("os_family") or os_family)
     if ndr_dict:
         pillars.append("ndr")
+    if triage_dict:
+        pillars.append("triage")
+        if hostname == "UNKNOWN-HOST":
+            hostname = str(triage_dict.get("hostname_label") or hostname)
+        if os_family == "unknown":
+            os_family = str(triage_dict.get("os_family") or os_family)
 
     audit_findings = list((audit_dict or {}).get("findings") or [])
     rbvm_vulns = list((rbvm_dict or {}).get("vulnerabilities") or [])
     fim_changes = list((fim_dict or {}).get("changes") or [])
     hunt_findings = list((hunt_dict or {}).get("findings") or [])
     ndr_alerts = list((ndr_dict or {}).get("alerts") or [])
+    triage_findings = list((triage_dict or {}).get("findings") or [])
 
     audit_warnings = [f for f in audit_findings if f.get("status") == "WARNING"]
     audit_suggestions = [f for f in audit_findings if f.get("status") == "SUGGESTION"]
@@ -155,6 +163,7 @@ def build_grc_dossier(
     p1_vulns = [v for v in rbvm_vulns if v.get("priority") == "P1"]
     crit_hunt = [h for h in hunt_findings if str(h.get("severity")).lower() == "critical"]
     crit_fim = [c for c in fim_changes if str(c.get("severity")).lower() == "critical"]
+    crit_triage = [t for t in triage_findings if str(t.get("severity")).lower() == "critical"]
     high_ndr = [a for a in ndr_alerts if str(a.get("severity")).lower() in {"critical", "high"}]
 
     counts = {
@@ -167,6 +176,7 @@ def build_grc_dossier(
         "fim_changes": len(fim_changes),
         "hunt_findings": len(hunt_findings),
         "ndr_alerts": len(ndr_alerts),
+        "triage_findings": len(triage_findings),
     }
 
     # Collect unique MITRE ATT&CK technique IDs AND exact pillar -> target provenance edges
@@ -200,6 +210,11 @@ def build_grc_dossier(
             tid = str(a["mitre"]).upper()
             mitre_set.add(tid)
             _add_edge("ndr", "MITRE", tid)
+    for t in triage_findings:
+        if t.get("mitre"):
+            tid = str(t["mitre"]).upper()
+            mitre_set.add(tid)
+            _add_edge("triage", "MITRE", tid)
     for v in p0_vulns + p1_vulns:
         cve = str(v.get("cve") or "")
         if cve:
@@ -214,6 +229,8 @@ def build_grc_dossier(
         blind_spots.append(f"[AUDIT:{sk.get('check_id')}] {sk.get('detail', 'Skipped / unprivileged')}")
     for sk in (hunt_dict or {}).get("skipped_checks") or []:
         blind_spots.append(f"[HUNT] {sk}")
+    for sk in (triage_dict or {}).get("skipped_checks") or []:
+        blind_spots.append(f"[TRIAGE] {sk}")
 
     # Compute transparent Composite Cyber Resilience Score (0-100)
     score = hardening_index if hardening_index is not None else 100
@@ -221,15 +238,16 @@ def build_grc_dossier(
     score -= min(30, len(crit_fim) * 18 + (len(fim_changes) - len(crit_fim)) * 8)
     score -= min(40, len(crit_hunt) * 22 + (len(hunt_findings) - len(crit_hunt)) * 10)
     score -= min(35, len(high_ndr) * 14 + (len(ndr_alerts) - len(high_ndr)) * 5)
-    if asset_tier == "tier0" and (p0_vulns or crit_hunt or high_ndr):
+    score -= min(35, len(crit_triage) * 18 + (len(triage_findings) - len(crit_triage)) * 8)
+    if asset_tier == "tier0" and (p0_vulns or crit_hunt or high_ndr or crit_triage):
         score -= 5
     if internet_facing and (p0_vulns or audit_warnings):
         score -= 5
     resilience_score = max(0, min(100, int(score)))
 
-    if resilience_score < 45 or crit_hunt or crit_fim or p0_vulns:
+    if resilience_score < 45 or crit_hunt or crit_fim or crit_triage or p0_vulns:
         risk_level = "CRITICAL"
-    elif resilience_score < 70 or high_ndr or len(audit_warnings) >= 2:
+    elif resilience_score < 70 or high_ndr or len(audit_warnings) >= 2 or triage_findings:
         risk_level = "HIGH"
     elif resilience_score < 88 or audit_warnings or audit_suggestions or p1_vulns:
         risk_level = "MODERATE"
@@ -247,8 +265,10 @@ def build_grc_dossier(
         return p, g
 
     p_mal, g_mal = _audit_match(("A.8.7",))
-    g_mal += len(hunt_findings)
+    g_mal += len(hunt_findings) + len(triage_findings)
     if hunt_dict and not hunt_findings:
+        p_mal += 1
+    if triage_dict and not triage_findings:
         p_mal += 1
 
     p_vul, g_vul = _audit_match(("A.8.8",))
@@ -257,6 +277,12 @@ def build_grc_dossier(
         p_vul += 1
 
     p_cfg, g_cfg = _audit_match(("A.8.9", "A.8.5", "A.5.15"))
+    cfg_status = _domain_state(p_cfg, g_cfg)
+    if hardening_index is not None:
+        if hardening_index < 55:
+            cfg_status = "AT_RISK"
+        elif hardening_index < 80 and cfg_status == "ALIGNED":
+            cfg_status = "PARTIAL"
 
     p_log, g_log = _audit_match(("A.8.15",))
     g_log += len(ndr_alerts)
@@ -276,11 +302,11 @@ def build_grc_dossier(
             domain_id="GRC-MAL",
             iso27001="A.8.7",
             nis2="Art. 21(2)(a)",
-            title="Malware Defense, Persistence & Volatile Memory Integrity",
+            title="Malware Defense, Persistence, DFIR Triage & Volatile Memory",
             passed=p_mal,
             gaps=g_mal,
             status=_domain_state(p_mal, g_mal),
-            key_evidence=f"{len(hunt_findings)} hunt finding(s); {p_mal} verified control(s).",
+            key_evidence=f"{len(hunt_findings)} hunt, {len(triage_findings)} DFIR triage finding(s); {p_mal} verified control(s).",
         ),
         ComplianceDomainStatus(
             domain_id="GRC-VUL",
@@ -299,7 +325,7 @@ def build_grc_dossier(
             title="Secure-by-Default Configuration & Access Hardening",
             passed=p_cfg,
             gaps=g_cfg,
-            status=_domain_state(p_cfg, g_cfg),
+            status=cfg_status,
             key_evidence=f"Hardening Index: {hardening_index if hardening_index is not None else 'N/A'}/100.",
         ),
         ComplianceDomainStatus(
@@ -394,6 +420,17 @@ def build_grc_dossier(
                 title=f"[{h.get('rule_id')}] {h.get('title')}",
                 action=str(h.get("response_guidance") or "Investigate and isolate if unauthorized."),
                 mapping=f"MITRE {h.get('mitre', '')} | ISO A.8.7",
+            )
+        )
+    for t in triage_findings:
+        roadmap.append(
+            RoadmapAction(
+                horizon="IMMEDIATE (24-72h)",
+                priority=str(t.get("severity", "high")).upper(),
+                source="triage",
+                title=f"[{t.get('rule_id')}] {t.get('title')}",
+                action=str(t.get("guidance") or "Preserve evidence with forensic-bundle and investigate immediately."),
+                mapping=f"MITRE {t.get('mitre', '')} | ISO A.8.7",
             )
         )
     for c in fim_changes:

@@ -239,7 +239,15 @@ def _collect_macos_hunt_data() -> tuple[dict[str, Any], list[str], dict[str, Any
             try:
                 txt = plist.read_text(encoding="utf-8", errors="ignore")
                 if SUSPICIOUS_CMD_RE.search(txt):
-                    data["suspicious_launch_items"].append(str(plist))
+                    # Calibrate known benign hypervisor guest-tools LaunchDaemons unless remote/encoded payload present
+                    is_known_guest_tool = (
+                        ldir == Path("/Library/LaunchDaemons")
+                        and plist.name in {"com.vmware.launchd.tools.plist", "com.parallels.vm.prl_naptd.plist"}
+                        and "/Library/Application Support/VMware Tools" in txt
+                        and not re.search(r"(?i)(curl|wget|base64|/dev/tcp|nc\s+-e|bash\s+-i|python\s+-c)", txt)
+                    )
+                    if not is_known_guest_tool:
+                        data["suspicious_launch_items"].append(str(plist))
             except OSError:
                 continue
 

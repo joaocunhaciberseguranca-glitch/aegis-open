@@ -381,7 +381,8 @@ def _detect_internal_scan(events: list[NormalizedEvent]) -> list[NDRAlert]:
             while ev.epoch_ts - evs_sorted[left].epoch_ts > 300.0:
                 left += 1
             window = evs_sorted[left : right + 1]
-            ports = {e.dst_port for e in window if e.dst_port is not None}
+            # Ignore ephemeral high return ports (>=32768) to avoid LAN router/gateway return-traffic FPs
+            ports = {e.dst_port for e in window if e.dst_port is not None and e.dst_port < 32768}
             hosts = {e.dst_ip for e in window if e.dst_ip and e.dst_ip != src_ip}
             if len(ports) > len(best_ports) or len(hosts) > len(best_hosts):
                 best_ports = ports
@@ -421,10 +422,17 @@ def _correlate_multi_signal(events: list[NormalizedEvent], base_alerts: list[NDR
     entity_times: dict[str, list[tuple[float, str]]] = defaultdict(list)
     entity_iocs: dict[str, set[str]] = defaultdict(set)
 
+    entity_first_iso: dict[str, list[str]] = defaultdict(list)
+    entity_last_iso: dict[str, list[str]] = defaultdict(list)
+
     for a in base_alerts:
         entity_signals[a.src_entity].add(f"ndr:{a.rule_id}")
         entity_details[a.src_entity].append(f"{a.rule_id} ({a.target})")
         entity_iocs[a.src_entity].update(a.iocs)
+        if a.first_seen_utc:
+            entity_first_iso[a.src_entity].append(a.first_seen_utc)
+        if a.last_seen_utc:
+            entity_last_iso[a.src_entity].append(a.last_seen_utc)
 
     for ev in events:
         if ev.source == "wazuh" and ev.severity in {"high", "critical"}:
@@ -433,6 +441,8 @@ def _correlate_multi_signal(events: list[NormalizedEvent], base_alerts: list[NDR
                 entity_signals[ent].add("wazuh")
                 entity_details[ent].append(f"Wazuh: {ev.rule_name}")
                 entity_times[ent].append((ev.epoch_ts, ev.timestamp_utc))
+                entity_first_iso[ent].append(ev.timestamp_utc)
+                entity_last_iso[ent].append(ev.timestamp_utc)
                 if ev.dst_ip and is_external_ip(ev.dst_ip):
                     entity_iocs[ent].add(ev.dst_ip)
         elif ev.source == "dlp" and ev.severity in {"high", "critical"}:
@@ -441,6 +451,8 @@ def _correlate_multi_signal(events: list[NormalizedEvent], base_alerts: list[NDR
                 entity_signals[ent].add("dlp")
                 entity_details[ent].append(f"DLP: {ev.rule_name}")
                 entity_times[ent].append((ev.epoch_ts, ev.timestamp_utc))
+                entity_first_iso[ent].append(ev.timestamp_utc)
+                entity_last_iso[ent].append(ev.timestamp_utc)
 
     correlated: list[NDRAlert] = []
     for ent, sigs in sorted(entity_signals.items()):
@@ -449,9 +461,9 @@ def _correlate_multi_signal(events: list[NormalizedEvent], base_alerts: list[NDR
             continue
         has_cross_source = ("wazuh" in sigs) or ("dlp" in sigs)
         risk = 96 if (has_cross_source and len(sigs) >= 3) else (92 if has_cross_source else 86)
-        times = sorted(entity_times.get(ent, []))
-        first_ts = times[0][1] if times else (base_alerts[0].first_seen_utc if base_alerts else datetime.now(timezone.utc).isoformat())
-        last_ts = times[-1][1] if times else (base_alerts[-1].last_seen_utc if base_alerts else first_ts)
+        all_ts = sorted(set(entity_first_iso.get(ent, []) + entity_last_iso.get(ent, [])))
+        first_ts = all_ts[0] if all_ts else datetime.now(timezone.utc).isoformat()
+        last_ts = all_ts[-1] if all_ts else first_ts
 
         correlated.append(
             NDRAlert(

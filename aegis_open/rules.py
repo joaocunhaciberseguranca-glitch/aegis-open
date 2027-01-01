@@ -283,14 +283,14 @@ def _evaluate_linux(checks: dict[str, object]) -> list[Finding]:
     else:
         out.append(Finding("LNX-KRN-02", "IPv4 Reverse Path Filtering (rp_filter)", "SUGGESTION", "medium", "network", "IPv4 rp_filter is disabled.", "sudo sysctl -w net.ipv4.conf.all.rp_filter=1", "CIS 4.1", "A.8.20", "Art. 21(2)(a)", "T1557"))
 
-    # LNX-UPD-01: Unattended security upgrades
+    # LNX-UPD-01: Unattended security upgrades (apt unattended-upgrades / RHEL dnf-automatic)
     val = checks.get("unattended_upgrades_enabled")
     if val is None:
-        out.append(Finding("LNX-UPD-01", "Automatic Security Updates (unattended-upgrades)", "SKIPPED", "medium", "patching", "Unable to inspect unattended-upgrades configuration.", "systemctl status unattended-upgrades", "CIS 7.3", "A.8.8", "Art. 21(2)(e)", "T1190"))
+        out.append(Finding("LNX-UPD-01", "Automatic Security Updates (unattended-upgrades / dnf-automatic)", "SKIPPED", "medium", "patching", "Unable to inspect automatic security updates configuration.", "systemctl status unattended-upgrades || systemctl status dnf-automatic.timer", "CIS 7.3", "A.8.8", "Art. 21(2)(e)", "T1190"))
     elif val is True:
-        out.append(Finding("LNX-UPD-01", "Automatic Security Updates (unattended-upgrades)", "PASS", "medium", "patching", "Automatic security updates are configured.", "No action required.", "CIS 7.3", "A.8.8", "Art. 21(2)(e)", "T1190"))
+        out.append(Finding("LNX-UPD-01", "Automatic Security Updates (unattended-upgrades / dnf-automatic)", "PASS", "medium", "patching", "Automatic security updates are configured.", "No action required.", "CIS 7.3", "A.8.8", "Art. 21(2)(e)", "T1190"))
     else:
-        out.append(Finding("LNX-UPD-01", "Automatic Security Updates (unattended-upgrades)", "SUGGESTION", "medium", "patching", "Automatic security updates do not appear enabled.", "sudo apt-get install -y unattended-upgrades && sudo dpkg-reconfigure -plow unattended-upgrades", "CIS 7.3", "A.8.8", "Art. 21(2)(e)", "T1190"))
+        out.append(Finding("LNX-UPD-01", "Automatic Security Updates (unattended-upgrades / dnf-automatic)", "SUGGESTION", "medium", "patching", "Automatic security updates do not appear enabled.", "Debian/Ubuntu: sudo apt-get install -y unattended-upgrades | RHEL/Rocky: sudo dnf install -y dnf-automatic && sudo systemctl enable --now dnf-automatic.timer", "CIS 7.3", "A.8.8", "Art. 21(2)(e)", "T1190"))
 
     # LNX-AUD-01: Linux auditd daemon active
     val = checks.get("auditd_active")
@@ -300,6 +300,14 @@ def _evaluate_linux(checks: dict[str, object]) -> list[Finding]:
         out.append(Finding("LNX-AUD-01", "Linux Audit Daemon (auditd) Active", "PASS", "medium", "logging", "auditd service is active.", "No action required.", "CIS 8.5", "A.8.15", "Art. 21(2)(b)", "T1562.001"))
     else:
         out.append(Finding("LNX-AUD-01", "Linux Audit Daemon (auditd) Active", "SUGGESTION", "medium", "logging", "auditd service is not active (reduced kernel/syscall forensics).", "sudo apt-get install -y auditd && sudo systemctl enable --now auditd", "CIS 8.5", "A.8.15", "Art. 21(2)(b)", "T1562.001"))
+
+    # LNX-MAC-01: Enterprise Linux SELinux Enforcing Mode (evaluated when SELinux is present on host/snapshot)
+    if checks.get("selinux_enforcing") is not None:
+        sel = checks.get("selinux_enforcing")
+        if sel is True:
+            out.append(Finding("LNX-MAC-01", "Enterprise Linux SELinux Enforcing Mode", "PASS", "high", "kernel", "SELinux Mandatory Access Control is in Enforcing mode.", "No action required.", "CIS 4.1", "A.8.9", "Art. 21(2)(a)", "T1068"))
+        else:
+            out.append(Finding("LNX-MAC-01", "Enterprise Linux SELinux Enforcing Mode", "WARNING", "high", "kernel", "SELinux is NOT in Enforcing mode (Permissive or Disabled).", "sudo setenforce 1 && set SELINUX=enforcing in /etc/selinux/config", "CIS 4.1", "A.8.9", "Art. 21(2)(a)", "T1068"))
 
     return out
 
@@ -383,11 +391,11 @@ def _evaluate_macos(checks: dict[str, object]) -> list[Finding]:
 
     val = checks.get("remote_login_enabled")
     if val is None:
-        out.append(Finding("MAC-SSH-01", "macOS Remote Login (SSH) Exposure", "SKIPPED", "medium", "access", "Unable to query systemsetup -getremotelogin.", "sudo systemsetup -getremotelogin", "CIS 4.8", "A.8.9", "Art. 21(2)(i)", "T1021.004"))
+        out.append(Finding("MAC-SSH-01", "macOS Remote Login (SSH) Exposure", "SKIPPED", "medium", "access", "Unable to query Remote Login (SSH) state without elevated privileges.", "sudo systemsetup -getremotelogin", "CIS 4.8", "A.8.9", "Art. 21(2)(i)", "T1021.004"))
     elif val is False:
         out.append(Finding("MAC-SSH-01", "macOS Remote Login (SSH) Exposure", "PASS", "medium", "access", "Remote Login (SSH) is off.", "No action required.", "CIS 4.8", "A.8.9", "Art. 21(2)(i)", "T1021.004"))
     else:
-        out.append(Finding("MAC-SSH-01", "macOS Remote Login (SSH) Exposure", "SUGGESTION", "medium", "access", "Remote Login (SSH) is enabled on this workstation.", "sudo systemsetup -setremotelogin off", "CIS 4.8", "A.8.9", "Art. 21(2)(i)", "T1021.004"))
+        out.append(Finding("MAC-SSH-01", "macOS Remote Login (SSH) Exposure", "SUGGESTION", "medium", "access", "Remote Login (SSH) is enabled on this workstation.", "Disable if unused (System Settings -> Sharing -> Remote Login OFF), or harden with Passkeys/FIDO2 SSH keys (ssh-keygen -t ed25519-sk) and PasswordAuthentication no.", "CIS 4.8", "A.8.9", "Art. 21(2)(i)", "T1021.004"))
 
     val = checks.get("auto_updates_enabled")
     if val is None:

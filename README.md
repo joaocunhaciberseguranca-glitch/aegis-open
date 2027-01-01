@@ -1,4 +1,4 @@
-# `aegis-open` — Lightweight, Offline-First Security Auditor, RBVM, FIM, Memory Hunter, Behavioral NDR, DFIR Triage, GRC Dossier & Defensive MCP (`v1.1.0`)
+# `aegis-open` — Lightweight, Offline-First Security Auditor, RBVM, Anti-Ransomware FIM 2.0, Memory Hunter, Behavioral NDR, DFIR Triage, Dwell-Time Sentinel, AI-Guard, Fleet GRC Dossier & Defensive MCP (`v1.2.0`)
 
 [![PyPI version](https://img.shields.io/pypi/v/aegis-open.svg)](https://pypi.org/project/aegis-open/)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/19088/badge)](https://www.bestpractices.dev/projects/19088)
@@ -23,15 +23,37 @@
 
 ### Install in 10 Seconds (PyPI, `pipx`, or GHCR Container)
 ```bash
-# Option A: Zero-install one-liner with pipx
-pipx run aegis-open audit
+# Option A: Linux (Ubuntu 24.04 / Debian 12+ / Kali / Fedora — PEP 668 clean)
+pipx install aegis-open
+aegis-open audit
 
-# Option B: Standard pip install (0 third-party dependencies)
+# Option B: Windows 10/11 (PowerShell)
 pip install aegis-open
 aegis-open audit
 
-# Option C: Hardened non-root container (SLSA Sigstore attested)
+# Option C: macOS (works out-of-the-box on stock Apple Python 3.9.6!)
+python3 -m pip install --user aegis-open
+export PATH="$HOME/Library/Python/3.9/bin:$PATH"
+aegis-open audit
+
+# Option D: Hardened non-root container (SLSA Sigstore attested)
 docker run --rm ghcr.io/joaocunhaciberseguranca-glitch/aegis-open:latest --help
+```
+
+### New in `v1.2.0`: Anti-Ransomware FIM 2.0, Dwell-Time Sentinel, AI-Guard & Multi-Host Fleet Dossier
+```bash
+# 1. Personal / Enterprise Continuous Anti-Ransomware FIM 2.0 (Magic-Byte Header Integrity + 4KB Entropy + Native Offline --notify)
+aegis-open fim init --name docs-guard --paths ~/Documents --create-canaries
+aegis-open fim watch --name docs-guard --interval 15 --notify --alert-log ~/.aegis_open/alerts.jsonl
+
+# 2. Deterministic AI & MCP Security Supervisor (Shadow AI ports, MCP configs, leaked AI keys, Prompt Injection & agent log audit)
+aegis-open ai-guard --paths . --fail-on-finding
+
+# 3. Continuous Dwell-Time Reducer (SQLite delta deduplication + automatic ISO/IEC 27037 forensic-bundle on NEW CRITICAL)
+aegis-open sentinel --fim-baseline docs-guard --ai-paths . --interval 300 --notify --auto-bundle ./forensic_auto
+
+# 4. Enterprise Multi-Host Fleet Dossier (consolidates Windows + Linux + macOS JSON reports into 1 offline Executive HTML)
+aegis-open fleet-report --inputs ./host_reports/ --org "Enterprise SOC" --out-html fleet_dossier.html
 ```
 
 ### 1. Secure-by-Default Auditor (`audit`, `harden`, `diff`, `history`)

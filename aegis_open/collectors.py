@@ -323,6 +323,7 @@ def _collect_linux_checks() -> dict[str, Any]:
         "kernel_rp_filter_enabled": None,
         "unattended_upgrades_enabled": None,
         "auditd_active": None,
+        "selinux_enforcing": None,
     }
 
     sshd = Path("/etc/ssh/sshd_config")
@@ -337,6 +338,14 @@ def _collect_linux_checks() -> dict[str, Any]:
     ufw = _safe_run(["ufw", "status"])
     if ufw:
         checks["firewall_active"] = "status: active" in ufw.lower()
+    if checks["firewall_active"] is None:
+        fwd = _safe_run(["firewall-cmd", "--state"])
+        if fwd:
+            checks["firewall_active"] = fwd.strip().lower() == "running"
+    if checks["firewall_active"] is None:
+        nft = _safe_run(["nft", "list", "ruleset"])
+        if nft:
+            checks["firewall_active"] = "chain " in nft.lower()
 
     shadow = Path("/etc/shadow")
     if shadow.exists():
@@ -371,12 +380,65 @@ def _collect_linux_checks() -> dict[str, Any]:
             checks["unattended_upgrades_enabled"] = 'Unattended-Upgrade "1"' in auto_upd.read_text(encoding="utf-8", errors="ignore")
         except OSError:
             pass
+    if checks["unattended_upgrades_enabled"] is None:
+        dnf_auto = Path("/etc/dnf/automatic.conf")
+        if dnf_auto.is_file():
+            try:
+                txt = dnf_auto.read_text(encoding="utf-8", errors="ignore")
+                checks["unattended_upgrades_enabled"] = bool(
+                    re.search(r"^\s*apply_updates\s*=\s*(yes|true|1)\b", txt, re.IGNORECASE | re.MULTILINE)
+                )
+            except OSError:
+                pass
+        else:
+            dnf_timer = _safe_run(["systemctl", "is-active", "dnf-automatic.timer"])
+            if dnf_timer is not None:
+                checks["unattended_upgrades_enabled"] = dnf_timer.strip().lower() == "active"
 
     aud_out = _safe_run(["systemctl", "is-active", "auditd"])
     if aud_out is not None:
         checks["auditd_active"] = aud_out.strip().lower() == "active"
 
+    selinux_enf = Path("/sys/fs/selinux/enforce")
+    if selinux_enf.is_file():
+        try:
+            checks["selinux_enforcing"] = selinux_enf.read_text(encoding="utf-8").strip() == "1"
+        except OSError:
+            pass
+    else:
+        ge = _safe_run(["getenforce"])
+        if ge:
+            gl = ge.strip().lower()
+            if gl in {"enforcing", "permissive", "disabled"}:
+                checks["selinux_enforcing"] = gl == "enforcing"
+
     return checks
+
+
+def _collect_linux_system_packages(limit: int = 500) -> list[dict[str, str]]:
+    """Lightweight read-only package inventory for RHEL/Fedora (rpm) and Alpine (apk)."""
+    pkgs: list[dict[str, str]] = []
+    seen: set[str] = set()
+    rpm_out = _safe_run(["rpm", "-qa", "--qf", "%{NAME}\t%{VERSION}\n"], timeout=6)
+    if rpm_out:
+        for line in rpm_out.splitlines()[:limit]:
+            if "\t" in line:
+                name, ver = line.split("\t", 1)
+                nl = name.strip().lower()
+                if nl and nl not in seen:
+                    seen.add(nl)
+                    pkgs.append({"name": nl, "version": ver.strip()})
+        return pkgs
+    apk_out = _safe_run(["apk", "info", "-v"], timeout=6)
+    if apk_out:
+        for line in apk_out.splitlines()[:limit]:
+            m = re.match(r"^([A-Za-z0-9_.+-]+?)-(\d[^-\s]*)", line.strip())
+            if m:
+                nl = m.group(1).lower()
+                if nl not in seen:
+                    seen.add(nl)
+                    pkgs.append({"name": nl, "version": m.group(2)})
+    return pkgs
 
 
 def _collect_macos_checks() -> dict[str, Any]:
@@ -403,7 +465,24 @@ def _collect_macos_checks() -> dict[str, Any]:
         checks["gatekeeper_enabled"] = "assessments enabled" in gk.lower()
     ssh = _safe_run(["systemsetup", "-getremotelogin"])
     if ssh:
-        checks["remote_login_enabled"] = "on" in ssh.lower()
+        ssh_l = ssh.lower()
+        if "remote login: on" in ssh_l:
+            checks["remote_login_enabled"] = True
+        elif "remote login: off" in ssh_l:
+            checks["remote_login_enabled"] = False
+    if checks["remote_login_enabled"] is None:
+        # Unprivileged fallback: inspect TCP port 22 listener (avoids false 'off' when systemsetup needs sudo)
+        ns = _safe_run(["netstat", "-anp", "tcp"])
+        if ns:
+            ssh_listening = any(
+                "listen" in ln.lower() and (".22 " in ln or ":22 " in ln)
+                for ln in ns.splitlines()
+            )
+            checks["remote_login_enabled"] = ssh_listening
+        else:
+            lc = _safe_run(["launchctl", "print", "system/com.openssh.sshd"])
+            if lc:
+                checks["remote_login_enabled"] = "state = running" in lc.lower() or "active count =" in lc.lower()
     upd = _safe_run(["softwareupdate", "--schedule"])
     if upd:
         checks["auto_updates_enabled"] = "turned on" in upd.lower()
@@ -437,12 +516,13 @@ def collect_local_snapshot() -> HostSnapshot:
             checks=_collect_macos_checks(),
             packages=_collect_python_packages(),
         )
+    linux_pkgs = _collect_python_packages() + _collect_linux_system_packages()
     return HostSnapshot(
         os_family="linux",
         hostname_label=hostname,
         os_version=os_version,
         checks=_collect_linux_checks(),
-        packages=_collect_python_packages(),
+        packages=linux_pkgs,
     )
 
 

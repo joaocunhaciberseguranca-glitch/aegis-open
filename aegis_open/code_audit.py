@@ -613,6 +613,99 @@ def _audit_python_ast(rel: str, text: str, findings: list[CodeAuditFinding]) -> 
             )
 
 
+def _audit_kubernetes(rel: str, lines: list[str], findings: list[CodeAuditFinding]) -> None:
+    """Enterprise Kubernetes manifest security checks (CIS K8s Benchmark)."""
+    for idx, raw in enumerate(lines, start=1):
+        s = raw.strip()
+        if not s or s.startswith("#"):
+            continue
+        low = s.lower()
+        if re.match(r"^privileged\s*:\s*true\b", low):
+            findings.append(
+                CodeAuditFinding(
+                    rule_id="CFG-K8S-01",
+                    severity="critical",
+                    category="kubernetes",
+                    file_path=rel,
+                    line=idx,
+                    title="Privileged Kubernetes Container (privileged: true)",
+                    detail="Container runs in privileged mode with full host kernel capabilities.",
+                    remediation="Set 'securityContext.privileged: false' and drop unnecessary Linux capabilities.",
+                    owasp_or_cis="CIS K8s 5.2.1 | ISO A.8.9",
+                )
+            )
+        if re.match(r"^(hostnetwork|hostpid|hostipc)\s*:\s*true\b", low):
+            findings.append(
+                CodeAuditFinding(
+                    rule_id="CFG-K8S-02",
+                    severity="high",
+                    category="kubernetes",
+                    file_path=rel,
+                    line=idx,
+                    title="Kubernetes Pod Shares Host Namespace (hostNetwork/hostPID/hostIPC)",
+                    detail=f"Pod shares host isolation boundary via '{s[:60]}'.",
+                    remediation="Disable hostNetwork/hostPID/hostIPC unless strictly required for CNI/daemonsets.",
+                    owasp_or_cis="CIS K8s 5.2.2-5.2.4 | ISO A.8.20",
+                )
+            )
+        if re.match(r"^runasuser\s*:\s*0\b", low) or re.match(r"^runasnonroot\s*:\s*false\b", low):
+            findings.append(
+                CodeAuditFinding(
+                    rule_id="CFG-K8S-03",
+                    severity="high",
+                    category="kubernetes",
+                    file_path=rel,
+                    line=idx,
+                    title="Kubernetes Container Configured to Run as Root",
+                    detail=f"Insecure container user policy: '{s[:60]}'.",
+                    remediation="Enforce 'runAsNonRoot: true' and a non-zero 'runAsUser' (e.g., 10001).",
+                    owasp_or_cis="CIS K8s 5.2.6 | ISO A.8.2",
+                )
+            )
+
+
+def _audit_terraform(rel: str, lines: list[str], findings: list[CodeAuditFinding]) -> None:
+    """Enterprise Terraform IaC security checks (CIS Cloud Foundations)."""
+    full_low = "\n".join(lines).lower()
+    for idx, raw in enumerate(lines, start=1):
+        s = raw.strip()
+        if not s or s.startswith(("#", "//")):
+            continue
+        low = s.lower()
+        if (
+            "0.0.0.0/0" in low
+            and ("ingress" in full_low or "cidr_blocks" in low or "source_ranges" in low)
+            and any(p in full_low for p in ("22", "3389", "445", "from_port = 0", "from_port   = 0"))
+        ):
+            findings.append(
+                CodeAuditFinding(
+                    rule_id="CFG-TF-01",
+                    severity="critical",
+                    category="terraform",
+                    file_path=rel,
+                    line=idx,
+                    title="Terraform Security Group Exposes Admin/All Ports to 0.0.0.0/0",
+                    detail="Ingress rule allows unrestricted internet access (0.0.0.0/0) to sensitive ports.",
+                    remediation="Restrict cidr_blocks to corporate VPN/bastion CIDR ranges instead of 0.0.0.0/0.",
+                    owasp_or_cis="CIS AWS/GCP 5.2 | ISO A.8.20",
+                )
+            )
+        if re.search(r"\b(storage_encrypted|encrypted)\s*=\s*false\b", low):
+            findings.append(
+                CodeAuditFinding(
+                    rule_id="CFG-TF-02",
+                    severity="high",
+                    category="terraform",
+                    file_path=rel,
+                    line=idx,
+                    title="Terraform Storage / Database Encryption Explicitly Disabled",
+                    detail=f"Encryption-at-rest disabled via '{s[:70]}'.",
+                    remediation="Set 'encrypted = true' / 'storage_encrypted = true' with KMS key management.",
+                    owasp_or_cis="CIS Cloud 2.1 | ISO A.8.24 | NIS2 Art. 21(2)(h)",
+                )
+            )
+
+
 def run_code_audit(target: Path, max_files: int = 2000) -> CodeAuditReport:
     """Recursively scan a local file or repository directory for insecure defaults and OWASP hygiene issues."""
     t0 = time.perf_counter()
@@ -668,6 +761,12 @@ def run_code_audit(target: Path, max_files: int = 2000) -> CodeAuditReport:
         elif ".github/workflows/" in rel_low and name_low.endswith((".yml", ".yaml")):
             cat_label = "ci-workflow"
             _audit_github_workflow(rel, lines, findings)
+        elif name_low.endswith((".yml", ".yaml")) and ("apiversion:" in text.lower() and "kind:" in text.lower()):
+            cat_label = "kubernetes"
+            _audit_kubernetes(rel, lines, findings)
+        elif name_low.endswith(".tf"):
+            cat_label = "terraform"
+            _audit_terraform(rel, lines, findings)
         elif name_low.endswith(".py"):
             cat_label = "python-ast"
 
@@ -696,7 +795,7 @@ def run_code_audit(target: Path, max_files: int = 2000) -> CodeAuditReport:
         findings=findings,
         max_severity=max_sev,
         files_by_category=dict(sorted(files_by_cat.items())),
-        rules_evaluated=25,
+        rules_evaluated=30,
         duration_ms=round((time.perf_counter() - t0) * 1000.0, 1),
     )
 

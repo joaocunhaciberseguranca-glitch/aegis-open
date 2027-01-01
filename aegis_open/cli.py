@@ -10,6 +10,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import __version__
+from .ai_guard import (
+    render_ai_guard_markdown,
+    render_ai_guard_terminal,
+    run_ai_guard,
+)
 from .code_audit import (
     render_code_audit_markdown,
     render_code_audit_terminal,
@@ -30,6 +35,12 @@ from .fim import (
     init_fim_baseline,
     render_fim_markdown,
     render_fim_terminal,
+    watch_fim_baseline,
+)
+from .fleet_report import (
+    build_fleet_report,
+    render_fleet_html,
+    render_fleet_terminal,
 )
 from .grc_report import (
     build_grc_dossier,
@@ -62,6 +73,11 @@ from .sbom import (
     build_sbom_from_project,
     build_sbom_from_snapshot,
     render_sbom_terminal,
+)
+from .sentinel import (
+    SentinelStateStore,
+    render_sentinel_terminal,
+    run_sentinel_loop,
 )
 from .storage import AuditStore
 
@@ -488,6 +504,27 @@ def _cmd_fim(args: argparse.Namespace) -> int:
             return 2
         return 0
 
+    if action == "watch":
+        try:
+            reports = watch_fim_baseline(
+                args.name,
+                store,
+                interval_seconds=float(args.interval),
+                max_cycles=args.max_cycles,
+                notify=bool(args.notify),
+                alert_log=Path(args.alert_log) if args.alert_log else None,
+                max_files=int(args.max_files),
+            )
+        except ValueError as exc:
+            sys.stderr.write(f"[ERROR] {exc}\n")
+            return 1
+        except KeyboardInterrupt:
+            sys.stdout.write("\n[STOPPED] aegis-open fim watch terminated cleanly.\n")
+            return 0
+        if reports:
+            sys.stdout.write(render_fim_terminal(reports[-1]))
+        return 0
+
     sys.stderr.write(f"[ERROR] Unknown fim action: {action}\n")
     return 1
 
@@ -603,6 +640,79 @@ def _load_optional_json(path_str: str | None, label: str) -> dict[str, object] |
     return data
 
 
+def _cmd_ai_guard(args: argparse.Namespace) -> int:
+    targets = [Path(p) for p in args.paths] if args.paths else None
+    report = run_ai_guard(
+        scan_paths=targets,
+        agent_log=Path(args.agent_log) if args.agent_log else None,
+        check_local_ports=not bool(args.no_port_check),
+        max_files=int(args.max_files),
+    )
+    if args.out_json:
+        out_j = Path(args.out_json)
+        out_j.parent.mkdir(parents=True, exist_ok=True)
+        out_j.write_text(json.dumps(report.to_dict(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    if args.out_md:
+        out_m = Path(args.out_md)
+        out_m.parent.mkdir(parents=True, exist_ok=True)
+        out_m.write_text(render_ai_guard_markdown(report), encoding="utf-8")
+    sys.stdout.write(render_ai_guard_terminal(report))
+    if args.fail_on_finding and report.findings:
+        return 2
+    return 0
+
+
+def _cmd_sentinel(args: argparse.Namespace) -> int:
+    state_store = SentinelStateStore(Path(args.db) if args.db else None)
+    fim_store = FIMStore(state_store.db_path)
+    try:
+        reports = run_sentinel_loop(
+            state_store,
+            interval_seconds=float(args.interval),
+            max_cycles=args.max_cycles,
+            triage_paths=[Path(p) for p in args.paths] if args.paths else None,
+            fim_baseline_name=args.fim_baseline,
+            fim_store=fim_store,
+            ai_paths=[Path(p) for p in args.ai_paths] if args.ai_paths else None,
+            agent_log=Path(args.agent_log) if args.agent_log else None,
+            include_hunt=not bool(args.no_hunt),
+            check_host_antiforensics=not bool(args.no_host_checks),
+            notify=bool(args.notify),
+            alert_log=Path(args.alert_log) if args.alert_log else None,
+            auto_bundle_dir=Path(args.auto_bundle) if args.auto_bundle else None,
+        )
+    except KeyboardInterrupt:
+        sys.stdout.write("\n[STOPPED] aegis-open sentinel terminated cleanly.\n")
+        return 0
+
+    last_rep = reports[-1]
+    if args.out_json:
+        out_j = Path(args.out_json)
+        out_j.parent.mkdir(parents=True, exist_ok=True)
+        out_j.write_text(json.dumps(last_rep.to_dict(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    sys.stdout.write(render_sentinel_terminal(last_rep))
+    if args.fail_on_finding and last_rep.new_alerts:
+        return 2
+    return 0
+
+
+def _cmd_fleet_report(args: argparse.Namespace) -> int:
+    inputs = [Path(p) for p in args.inputs]
+    report = build_fleet_report(inputs, organization=args.org)
+    if args.out_html:
+        out_h = Path(args.out_html)
+        out_h.parent.mkdir(parents=True, exist_ok=True)
+        out_h.write_text(render_fleet_html(report), encoding="utf-8")
+    if args.out_json:
+        out_j = Path(args.out_json)
+        out_j.parent.mkdir(parents=True, exist_ok=True)
+        out_j.write_text(json.dumps(report.to_dict(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    sys.stdout.write(render_fleet_terminal(report))
+    if args.fail_on_critical and report.overall_risk == "CRITICAL":
+        return 2
+    return 0
+
+
 def _cmd_report(args: argparse.Namespace) -> int:
     try:
         audit_d = _load_optional_json(args.audit_json, "audit")
@@ -610,12 +720,13 @@ def _cmd_report(args: argparse.Namespace) -> int:
         fim_d = _load_optional_json(args.fim_json, "fim")
         hunt_d = _load_optional_json(args.hunt_json, "hunt")
         ndr_d = _load_optional_json(args.ndr_json, "ndr")
+        triage_d = _load_optional_json(getattr(args, "triage_json", None), "triage")
     except ValueError as exc:
         sys.stderr.write(f"[ERROR] {exc}\n")
         return 1
 
     # If no saved JSON artifacts were provided, run a live read-only local audit + hunt automatically
-    if not any([audit_d, rbvm_d, fim_d, hunt_d, ndr_d]):
+    if not any([audit_d, rbvm_d, fim_d, hunt_d, ndr_d, triage_d]):
         audit_d = evaluate_snapshot(collect_local_snapshot()).to_dict()
         hunt_d = run_local_hunt().to_dict()
 
@@ -629,6 +740,7 @@ def _cmd_report(args: argparse.Namespace) -> int:
         fim_dict=fim_d,
         hunt_dict=hunt_d,
         ndr_dict=ndr_d,
+        triage_dict=triage_d,
     )
 
     if args.out_html:
@@ -826,6 +938,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_fim_list.add_argument("--db", default=None, help="Custom SQLite database path.")
     p_fim_list.set_defaults(func=_cmd_fim)
 
+    p_fim_watch = fim_sub.add_parser("watch", help="Continuously watch a FIM baseline (native offline --notify + SIEM --alert-log).")
+    p_fim_watch.add_argument("--name", required=True, help="Baseline name to watch continuously.")
+    p_fim_watch.add_argument("--interval", type=float, default=15.0, help="Polling interval in seconds (default: 15).")
+    p_fim_watch.add_argument("--max-cycles", type=int, default=None, help="Optional max cycle count (useful for testing/scheduled tasks).")
+    p_fim_watch.add_argument("--notify", action="store_true", help="Send native offline OS desktop notifications on NEW CRITICAL alerts.")
+    p_fim_watch.add_argument("--alert-log", default=None, help="Append NEW drift alerts as NDJSON for SIEM/Wazuh ingestion.")
+    p_fim_watch.add_argument("--max-files", type=int, default=10_000, help="Maximum files to hash per cycle (default: 10000).")
+    p_fim_watch.add_argument("--db", default=None, help="Custom SQLite database path.")
+    p_fim_watch.set_defaults(func=_cmd_fim)
+
     p_hunt = sub.add_parser("hunt", help="Read-only persistence & rootkit anomaly hunter (Windows, Linux, macOS & snapshots).")
     p_hunt.add_argument("--snapshot", default=None, help="Evaluate an offline hunt JSON snapshot instead of local host.")
     p_hunt.add_argument("--out-json", default=None, help="Write hunt report as JSON.")
@@ -848,6 +970,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_rep.add_argument("--fim-json", default=None, help="Optional saved FIM JSON report.")
     p_rep.add_argument("--hunt-json", default=None, help="Optional saved hunt JSON report.")
     p_rep.add_argument("--ndr-json", default=None, help="Optional saved NDR JSON report.")
+    p_rep.add_argument("--triage-json", default=None, help="Optional saved DFIR triage JSON report (6th pillar).")
     p_rep.add_argument("--out-html", default=None, help="Write self-contained offline HTML executive dossier (zero external JS).")
     p_rep.add_argument("--out-md", default=None, help="Write Markdown executive dossier.")
     p_rep.add_argument("--out-json", default=None, help="Write structured GRC dossier JSON.")
@@ -898,6 +1021,50 @@ def build_parser() -> argparse.ArgumentParser:
     p_bundle.add_argument("--out", required=True, help="Output .zip path (e.g., incident_bundle.zip).")
     p_bundle.add_argument("--notes", default="", help="Optional chain-of-custody notes.")
     p_bundle.set_defaults(func=_cmd_forensic_bundle)
+
+    p_ai = sub.add_parser(
+        "ai-guard",
+        help="Deterministic AI & MCP security supervisor (insecure MCP configs, Shadow AI ports, leaked AI keys, Prompt Injection & agent log audit).",
+    )
+    p_ai.add_argument("--paths", nargs="*", default=None, help="Files or directories to audit for MCP configs, AI keys & Prompt Injection.")
+    p_ai.add_argument("--agent-log", default=None, help="Optional AI agent tool-call NDJSON/JSON log to supervise deterministically.")
+    p_ai.add_argument("--no-port-check", action="store_true", help="Skip checking local wildcard AI/LLM ports (Ollama/LM Studio/Gradio).")
+    p_ai.add_argument("--max-files", type=int, default=1000, help="Maximum files to inspect (default: 1000).")
+    p_ai.add_argument("--out-json", default=None, help="Write ai-guard report as JSON.")
+    p_ai.add_argument("--out-md", default=None, help="Write ai-guard report as Markdown.")
+    p_ai.add_argument("--fail-on-finding", action="store_true", help="Exit with code 2 if any AI security risk is found.")
+    p_ai.set_defaults(func=_cmd_ai_guard)
+
+    p_sent = sub.add_parser(
+        "sentinel",
+        help="Continuous multi-pillar dwell-time reducer (deduplicated SQLite deltas, --notify, --alert-log & --auto-bundle ISO 27037).",
+    )
+    p_sent.add_argument("--paths", nargs="*", default=None, help="Optional DFIR triage directories.")
+    p_sent.add_argument("--fim-baseline", default=None, help="Optional FIM baseline name to monitor in each cycle.")
+    p_sent.add_argument("--ai-paths", nargs="*", default=None, help="Optional paths for deterministic ai-guard checks.")
+    p_sent.add_argument("--agent-log", default=None, help="Optional AI agent action log to monitor.")
+    p_sent.add_argument("--no-hunt", action="store_true", help="Skip persistence/memory hunt in sentinel cycles.")
+    p_sent.add_argument("--no-host-checks", action="store_true", help="Skip host-wide anti-forensics/IAB checks.")
+    p_sent.add_argument("--interval", type=float, default=300.0, help="Cycle interval in seconds (default: 300).")
+    p_sent.add_argument("--max-cycles", type=int, default=1, help="Number of cycles (default: 1; omit/set high for continuous daemon).")
+    p_sent.add_argument("--notify", action="store_true", help="Send offline desktop notifications on NEW CRITICAL alerts.")
+    p_sent.add_argument("--alert-log", default=None, help="Append NEW deduplicated alerts as NDJSON for SIEM ingestion.")
+    p_sent.add_argument("--auto-bundle", default=None, help="Directory to automatically seal ISO/IEC 27037 forensic bundles on NEW CRITICAL signals.")
+    p_sent.add_argument("--db", default=None, help="Custom SQLite database path.")
+    p_sent.add_argument("--out-json", default=None, help="Write latest sentinel cycle report as JSON.")
+    p_sent.add_argument("--fail-on-finding", action="store_true", help="Exit with code 2 if NEW alerts were triggered.")
+    p_sent.set_defaults(func=_cmd_sentinel)
+
+    p_fleet = sub.add_parser(
+        "fleet-report",
+        help="Consolidate saved aegis-open JSON reports across multiple Windows/Linux/macOS hosts into one Executive Fleet HTML Dossier.",
+    )
+    p_fleet.add_argument("--inputs", nargs="+", required=True, help="Directories or JSON report files from multiple hosts.")
+    p_fleet.add_argument("--org", default="Enterprise Fleet", help="Organization name for the executive fleet dossier.")
+    p_fleet.add_argument("--out-html", default=None, help="Write self-contained offline Fleet HTML Dossier.")
+    p_fleet.add_argument("--out-json", default=None, help="Write consolidated Fleet JSON report.")
+    p_fleet.add_argument("--fail-on-critical", action="store_true", help="Exit with code 2 if overall fleet risk is CRITICAL.")
+    p_fleet.set_defaults(func=_cmd_fleet_report)
 
     p_hist = sub.add_parser("history", help="List previous audit runs from local SQLite store.")
     p_hist.add_argument("--db", default=None, help="Custom SQLite database path.")

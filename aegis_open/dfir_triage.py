@@ -87,6 +87,16 @@ PRE_RANSOM_CMD_RE = re.compile(
     r"wevtutil(\.exe)?\s+cl\s+(security|system|application|microsoft-windows-sysmon))"
 )
 
+LOLBIN_CMD_RE = re.compile(
+    r"(?i)(powershell(\.exe)?\s+.*-(e|enc|encodedcommand)\s+[A-Za-z0-9+/=]{16,}|"
+    r"certutil(\.exe)?\s+.*-urlcache|"
+    r"mshta(\.exe)?\s+https?://|"
+    r"rundll32(\.exe)?\s+.*https?://|"
+    r"bitsadmin(\.exe)?\s+/transfer|"
+    r"(curl|wget)\s+[^\n|]{4,160}\|\s*(ba)?sh\b|"
+    r"osascript\s+-e\s+.*(curl|do\s+shell\s+script.*http))"
+)
+
 SHA256_HEX_RE = re.compile(r"\b[a-fA-F0-9]{64}\b")
 MACH_O_MAGICS = (b"\xfe\xed\xfa\xce", b"\xfe\xed\xfa\xcf", b"\xce\xfa\xed\xfe", b"\xcf\xfa\xed\xfe")
 MACH_O_FAT_BE_MAGICS = (b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf")
@@ -220,20 +230,106 @@ def _check_windows_ads(targets: list[Path], max_items: int = 200) -> tuple[list[
     return ads_hits[:20], skipped
 
 
-def _check_host_antiforensics(os_family: str) -> tuple[list[DFIRFinding], list[str]]:
-    """Read-only host checks for log clearing, pre-ransomware shadow copy commands, and UID 0 backdoors."""
+def _check_ssh_and_iab_hygiene(os_family: str) -> tuple[list[DFIRFinding], list[str]]:
+    """Detect Initial Access Broker (IAB) persistence: suspicious SSH authorized_keys, weak key perms & extra admins."""
     findings: list[DFIRFinding] = []
     skipped: list[str] = []
 
+    ssh_dir = Path.home() / ".ssh"
+    if ssh_dir.is_dir():
+        ssh_issues: list[str] = []
+        auth_keys = ssh_dir / "authorized_keys"
+        if auth_keys.is_file():
+            try:
+                if os.name == "posix" and (auth_keys.stat().st_mode & 0o022) != 0:
+                    ssh_issues.append(f"{auth_keys} is group/world writable (mode={oct(auth_keys.stat().st_mode & 0o777)})")
+                for idx, ln in enumerate(auth_keys.read_text(encoding="utf-8", errors="ignore").splitlines(), start=1):
+                    s = ln.strip()
+                    if not s or s.startswith("#"):
+                        continue
+                    if re.search(r'(?i)command\s*=\s*"[^"]*(curl|wget|bash|sh\s+-c|python|nc\s)', s):
+                        ssh_issues.append(f"{auth_keys}:{idx} contains suspicious forced command= option")
+            except OSError:
+                skipped.append("DFIR-SSH-01: Unable to read ~/.ssh/authorized_keys.")
+
+        if os.name == "posix":
+            for p in sorted(ssh_dir.glob("id_*")):
+                if p.suffix == ".pub" or not p.is_file() or p.is_symlink():
+                    continue
+                try:
+                    mode = p.stat().st_mode & 0o777
+                    if (mode & 0o077) != 0:
+                        ssh_issues.append(f"Private key {p.name} has overly permissive mode {oct(mode)} (expected 0o600)")
+                except OSError:
+                    continue
+
+        if ssh_issues:
+            findings.append(
+                DFIRFinding(
+                    rule_id="DFIR-SSH-01",
+                    title="SSH Key Persistence / Private Key Permission Risk (IAB Vector)",
+                    severity="high",
+                    mitre="T1098.004",
+                    detail=f"{len(ssh_issues)} SSH key hygiene/persistence anomaly(ies) found under ~/.ssh.",
+                    evidence=ssh_issues[:10],
+                    guidance="Audit ~/.ssh/authorized_keys for unauthorized IAB keys, chmod 600 private keys, and prefer FIDO2/Passkey SSH keys (ed25519-sk).",
+                )
+            )
+
     if os_family in {"linux", "macos"}:
-        # 1. Shell history symlinked to /dev/null (T1070.003)
+        grp = Path("/etc/group")
+        if grp.is_file():
+            try:
+                priv_members: list[str] = []
+                for ln in grp.read_text(encoding="utf-8", errors="ignore").splitlines():
+                    parts = ln.split(":")
+                    if len(parts) >= 4 and parts[0] in {"sudo", "wheel"} and parts[3].strip():
+                        members = [m.strip() for m in parts[3].split(",") if m.strip() and m.strip() != "root"]
+                        if len(members) > 3:
+                            priv_members.append(f"{parts[0]}: {','.join(members[:8])} ({len(members)} users)")
+                if priv_members:
+                    findings.append(
+                        DFIRFinding(
+                            rule_id="DFIR-IAB-ADMIN-01",
+                            title="Excessive Privileged Sudo/Wheel Group Members (IAB Review)",
+                            severity="medium",
+                            mitre="T1136",
+                            detail="More than 3 non-root users belong to privileged sudo/wheel groups.",
+                            evidence=priv_members,
+                            guidance="Verify every privileged account against HR/IT inventory and remove stale or unauthorized accounts.",
+                        )
+                    )
+            except OSError:
+                pass
+    return findings, skipped
+
+
+def _check_host_antiforensics(os_family: str) -> tuple[list[DFIRFinding], list[str]]:
+    """Read-only host checks for log clearing, pre-ransomware shadow copy commands, LOLBins, SSH/IAB & UID 0."""
+    findings: list[DFIRFinding] = []
+    skipped: list[str] = []
+
+    iab_findings, iab_skipped = _check_ssh_and_iab_hygiene(os_family)
+    findings.extend(iab_findings)
+    skipped.extend(iab_skipped)
+
+    if os_family in {"linux", "macos"}:
+        # 1. Shell history symlinked to /dev/null (T1070.003) & LOLBin command history inspection (T1218)
         null_hist: list[str] = []
+        lolbin_hits: list[str] = []
         home = Path.home()
         for hname in (".bash_history", ".zsh_history"):
             hp = home / hname
             try:
                 if hp.is_symlink() and os.readlink(hp) == "/dev/null":
                     null_hist.append(f"{hp} -> /dev/null")
+                    continue
+                if hp.is_file():
+                    for line in hp.read_text(encoding="utf-8", errors="ignore").splitlines()[-400:]:
+                        if "aegis_open" in line.lower() or "aegis-open" in line.lower():
+                            continue
+                        if LOLBIN_CMD_RE.search(line):
+                            lolbin_hits.append(f"{hname}: {line.strip()[:120]}")
             except OSError:
                 continue
         if null_hist:
@@ -246,6 +342,18 @@ def _check_host_antiforensics(os_family: str) -> tuple[list[DFIRFinding], list[s
                     detail="User shell history file is symlinked to /dev/null to suppress command forensics.",
                     evidence=null_hist,
                     guidance="Inspect shell rc files, recent logins (last/auth.log), and process telemetry.",
+                )
+            )
+        if lolbin_hits:
+            findings.append(
+                DFIRFinding(
+                    rule_id="DFIR-LOLBIN-01",
+                    title="Suspicious Living-off-the-Land (LOLBin) Command in Shell History",
+                    severity="high",
+                    mitre="T1218",
+                    detail=f"{len(lolbin_hits)} remote pipe-to-shell or obfuscated LOLBin command(s) detected in shell history.",
+                    evidence=lolbin_hits[:10],
+                    guidance="Confirm whether these commands were authorized admin tasks; otherwise investigate post-exploitation activity.",
                 )
             )
 
@@ -284,15 +392,32 @@ def _check_host_antiforensics(os_family: str) -> tuple[list[DFIRFinding], list[s
             / "ConsoleHost_history.txt"
         )
         pre_ransom_hits: list[str] = []
+        win_lolbin_hits: list[str] = []
         if ps_hist.is_file():
             try:
                 for line in ps_hist.read_text(encoding="utf-8", errors="ignore").splitlines()[-500:]:
-                    if "aegis_open" in line.lower():
+                    low = line.lower()
+                    if "aegis_open" in low or "aegis-open" in low:
                         continue
                     if PRE_RANSOM_CMD_RE.search(line):
                         pre_ransom_hits.append(f"PSReadLine: {line.strip()[:120]}")
+                    elif LOLBIN_CMD_RE.search(line):
+                        win_lolbin_hits.append(f"PSReadLine: {line.strip()[:120]}")
             except OSError:
                 skipped.append("DFIR-ANTIFOR-01: Unable to read PSReadLine ConsoleHost_history.txt.")
+
+        if win_lolbin_hits:
+            findings.append(
+                DFIRFinding(
+                    rule_id="DFIR-LOLBIN-01",
+                    title="Suspicious Living-off-the-Land (LOLBin) Command in PowerShell History",
+                    severity="high",
+                    mitre="T1218",
+                    detail=f"{len(win_lolbin_hits)} obfuscated/LOLBin command(s) (encoded PowerShell, certutil, mshta, bitsadmin) found in PowerShell history.",
+                    evidence=win_lolbin_hits[:10],
+                    guidance="Inspect full PowerShell Event ID 4104 logs and confirm whether commands were authorized.",
+                )
+            )
 
         # 2. Check recent Security Event 1102 / System Event 104 (Event Log cleared in last 7 days)
         # Note: Get-WinEvent raises an exception when 0 matching events exist; only flag genuine access denial.

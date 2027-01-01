@@ -2,6 +2,32 @@
 
 All notable changes to `aegis-open` are documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2027-01-01 ("Enterprise Fleet, Anti-Ransomware FIM 2.0, Dwell-Time Sentinel & AI-Guard")
+### Added
+- **Anti-Ransomware FIM 2.0 & Continuous Personal/Enterprise Watch (`aegis_open/fim.py`, `aegis_open/notifier.py`):**
+  - **Magic-Byte Header Integrity (`RANSOMWARE_HEADER_CORRUPTED`, `CRITICAL | T1486`):** tracks genuine structured/compressed file headers (`%PDF-`, `PK\x03\x04` for `.docx`/`.xlsx`/`.pptx`/`.zip`, JPEG, PNG, GIF, SQLite, Gzip) — catches full, *Intermittent/Partial*, *Header-Only*, and *Base64 Low-Entropy* ransomware encryption on already-compressed documents with zero false positives on normal document edits.
+  - **Dual Shannon Entropy (Global + First-4KB Header):** defeats intermittent/header-only encryption on plain text/CSV/SQL files.
+  - **Ransomware Burst & Extension/Note Correlation (`RANSOMWARE_BURST`):** detects mass deletions combined with encrypted extensions (`.locked`, `.enc`, `.akira`, etc.) or ransom notes.
+  - **`aegis-open fim watch --notify --alert-log`:** continuous low-RAM watcher with deduplicated offline native OS notifications (Windows Toast, macOS Notification Center, Linux `notify-send`) for end users and append-only `alerts.jsonl` for SIEM/Wazuh ingestion.
+- **Continuous Dwell-Time Reducer (`aegis_open/sentinel.py`, `aegis-open sentinel`):**
+  - Multi-pillar background sweep (`triage` + `hunt` + `fim` + `ai-guard`) with SQLite delta deduplication (zero alert fatigue), native `--notify`, SIEM `--alert-log`, and **`--auto-bundle <dir>`** automatic ISO/IEC 27037 forensic evidence preservation on NEW CRITICAL signals — built to collapse attacker dwell time from ~260 days to minutes/seconds.
+- **Deterministic AI & MCP Supervisor (`aegis_open/ai_guard.py`, `aegis-open ai-guard`):**
+  - Practical, zero-LLM-hallucination "AI-Supervising-AI" guardrail (`< 15 MB` RAM, offline): audits MCP configs (`AI-MCP-01`: `0.0.0.0`, remote HTTP, unrestricted shell, plaintext env keys), exposed local LLM ports (`AI-SHADOW-01`: Ollama `:11434`, LM Studio `:1234`, Gradio `:7860`), exposed AI provider API keys (`AI-KEY-01`), hidden Unicode/Bidi & instruction-hijack Prompt Injection (`AI-INJ-01`), and deterministic AI agent tool-call audit logs (`--agent-log`, `AI-ACT-01`).
+- **Initial Access Broker (IAB) & Living-off-the-Land (LOLBin) Host Triage (`aegis_open/dfir_triage.py`):**
+  - Added `DFIR-SSH-01` (`T1098.004`: `~/.ssh/authorized_keys` forced-command persistence & weak private-key permissions), `DFIR-IAB-ADMIN-01` (`T1136`: excessive `sudo`/`wheel` members), and `DFIR-LOLBIN-01` (`T1218`: encoded PowerShell, `certutil`, `mshta`, `curl | sh`, `osascript` in shell history).
+- **Enterprise Multi-Host Fleet Dossier & Cloud/IaC Rules (`aegis_open/fleet_report.py`, `aegis_open/code_audit.py`, `aegis_open/grc_report.py`):**
+  - **`aegis-open fleet-report --inputs <dir>`:** consolidates Windows, Linux, and macOS JSON reports into one self-contained offline Enterprise Fleet Executive HTML Dossier.
+  - Integrated **`--triage-json`** as the 6th pillar in `aegis-open report`.
+  - Added Enterprise Linux support (`SELinux` `LNX-MAC-01`, `firewalld`/`nftables`, `dnf-automatic`, `rpm`/`apk` package inventory).
+  - Added 5 Kubernetes & Terraform IaC rules (`CFG-K8S-01..03`, `CFG-TF-01..02` — now **30 rules** in `code-audit`).
+  - Added one-click 24/7 personal & enterprise deploy installers (`deploy/install_personal_guard.ps1`, `deploy/install_personal_guard.sh`, `deploy/aegis-fim-watch.service`).
+
+### Fixed & Calibrated (Empirical 3-OS Lab Findings)
+- **macOS `MAC-SSH-01` Unprivileged Accuracy (`collectors.py`, `rules.py`):** Added strict `"remote login: on/off"` parsing + `netstat`/`launchctl` fallback so unprivileged macOS runs never emit a false `PASS` when SSH is active; added Passkeys/FIDO2 (`ed25519-sk`) guidance.
+- **macOS `PERS-MAC-LAUNCH` Hypervisor Calibration (`rootkit_hunt.py`):** Calibrated clean VMware Tools `com.vmware.launchd.tools.plist` while still flagging any plist containing remote download/encoded execution payloads.
+- **NDR Live Suricata Calibrations (`ndr_engine.py`):** Excluded ephemeral return ports (`>= 32768`) from `NDR-SCAN-01` to eliminate home/enterprise router return-traffic false positives, and fixed chronological `min..max` window calculation in `NDR-CORR-01`.
+- **GRC `A.8.9` Hardening Threshold (`grc_report.py`):** Enforced `Hardening Index >= 80/100` for `ALIGNED` (`55-79` -> `PARTIAL`, `< 55` -> `AT_RISK`).
+
 ## [1.1.1] - 2027-01-01 (macOS Python 3.9, Fat Mach-O & CodeQL Hotfix)
 ### Fixed
 - **macOS OS-Family Detection in DFIR Triage (`aegis_open/dfir_triage.py`):** Fixed `"win" in "darwin"` substring collision that misclassified macOS hosts as `windows` in `aegis-open triage` and `forensic-bundle`; added `_detect_os_family()` using strict prefix/exact checks.

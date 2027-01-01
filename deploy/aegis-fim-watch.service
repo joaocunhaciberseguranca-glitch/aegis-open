@@ -1,0 +1,20 @@
+[Unit]
+Description=aegis-open Continuous Anti-Ransomware FIM 2.0 & Dwell-Time Watcher
+After=network-online.target
+
+[Service]
+Type=simple
+User=aegis
+Group=aegis
+ExecStart=/usr/local/bin/aegis-open fim watch --name critical-shares --interval 15 --alert-log /var/log/aegis-open/alerts.jsonl
+Restart=always
+RestartSec=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/aegis-open /var/log/aegis-open
+MemoryMax=128M
+
+[Install]
+WantedBy=multi-user.target
