@@ -419,7 +419,7 @@ def _collect_linux_system_packages(limit: int = 500) -> list[dict[str, str]]:
     """Lightweight read-only package inventory for RHEL/Fedora (rpm) and Alpine (apk)."""
     pkgs: list[dict[str, str]] = []
     seen: set[str] = set()
-    rpm_out = _safe_run(["rpm", "-qa", "--qf", "%{NAME}\t%{VERSION}\n"], timeout=6)
+    rpm_out = _safe_run(["rpm", "-qa", "--qf", "%{NAME}\t%{VERSION}\n"])
     if rpm_out:
         for line in rpm_out.splitlines()[:limit]:
             if "\t" in line:
@@ -429,7 +429,7 @@ def _collect_linux_system_packages(limit: int = 500) -> list[dict[str, str]]:
                     seen.add(nl)
                     pkgs.append({"name": nl, "version": ver.strip()})
         return pkgs
-    apk_out = _safe_run(["apk", "info", "-v"], timeout=6)
+    apk_out = _safe_run(["apk", "info", "-v"])
     if apk_out:
         for line in apk_out.splitlines()[:limit]:
             m = re.match(r"^([A-Za-z0-9_.+-]+?)-(\d[^-\s]*)", line.strip())
