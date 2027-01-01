@@ -5,11 +5,59 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "aegis-open"
 version = "1.0.0"
-description = "Lightweight, offline-first Secure-by-Default auditor (Lynis-style for Windows & Linux) and modular cyber defense platform."
+description = "Zero-dependency, offline-first cyber defense platform: OS auditor, dry-run hardening, RBVM (CVSS/EPSS/KEV), SHA-256 FIM, live memory hunter, behavioral NDR, GRC dossier, SARIF 2.1.0, CycloneDX SBOM & privacy-preserving MCP."
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
+authors = [
+    { name = "João Cunha" },
+]
+keywords = [
+    "cybersecurity",
+    "security-audit",
+    "hardening",
+    "fim",
+    "ndr",
+    "rbvm",
+    "epss",
+    "cisa-kev",
+    "mitre-attack",
+    "sarif",
+    "sbom",
+    "cyclonedx",
+    "mcp",
+    "iso27001",
+    "nis2",
+    "blue-team",
+    "purple-team",
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Intended Audience :: System Administrators",
+    "Intended Audience :: Information Technology",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Security",
+    "Topic :: System :: Monitoring",
+    "Topic :: System :: Systems Administration",
+]
 dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/joaocunhaciberseguranca-glitch/aegis-open"
+Repository = "https://github.com/joaocunhaciberseguranca-glitch/aegis-open"
+Issues = "https://github.com/joaocunhaciberseguranca-glitch/aegis-open/issues"
+Changelog = "https://github.com/joaocunhaciberseguranca-glitch/aegis-open/blob/main/CHANGELOG.md"
+Security = "https://github.com/joaocunhaciberseguranca-glitch/aegis-open/blob/main/SECURITY.md"
+"OpenSSF Best Practices" = "https://www.bestpractices.dev/en/projects/19088"
 
 [project.scripts]
 aegis-open = "aegis_open.cli:main"
