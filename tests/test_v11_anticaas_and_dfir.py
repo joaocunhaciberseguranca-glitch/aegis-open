@@ -112,6 +112,55 @@ class TestV11AntiCaaSAndDFIR(unittest.TestCase):
         self.assertIn("cm-a1bufeira.pt", rep.extracted_iocs)
         self.assertIn("api.telegram.org", rep.extracted_iocs)
 
+    def test_discord_webhook_strict_domain_matching_avoids_substring_fp(self) -> None:
+        base_ts = 1_767_220_000.0
+        events = [
+            # Legitimate substring lookalikes must NOT trigger NDR-STEALER-01
+            NormalizedEvent(
+                source="suricata",
+                event_type="http",
+                timestamp_utc="2027-01-01T12:10:00+00:00",
+                epoch_ts=base_ts,
+                src_ip="10.10.0.21",
+                dst_ip="203.0.113.50",
+                dst_port=443,
+                domain="notdiscord.com",
+                bytes_out=250_000,
+                bytes_in=500,
+            ),
+            NormalizedEvent(
+                source="suricata",
+                event_type="http",
+                timestamp_utc="2027-01-01T12:10:05+00:00",
+                epoch_ts=base_ts + 5,
+                src_ip="10.10.0.22",
+                dst_ip="203.0.113.51",
+                dst_port=443,
+                domain="discord.com.example.org",
+                bytes_out=250_000,
+                bytes_in=500,
+            ),
+            # Strict Discord subdomain + webhook drop MUST trigger NDR-STEALER-01
+            NormalizedEvent(
+                source="suricata",
+                event_type="http",
+                timestamp_utc="2027-01-01T12:10:10+00:00",
+                epoch_ts=base_ts + 10,
+                src_ip="10.10.0.23",
+                dst_ip="162.159.135.232",
+                dst_port=443,
+                domain="ptb.discordapp.com",
+                rule_name="POST /api/webhooks/12345/token",
+                bytes_out=4_096,
+                bytes_in=200,
+            ),
+        ]
+        rep = analyze_ndr_events(events, {"suricata": len(events)})
+        stealer_alerts = [a for a in rep.alerts if a.rule_id == "NDR-STEALER-01"]
+        self.assertEqual(len(stealer_alerts), 1)
+        self.assertEqual(stealer_alerts[0].src_entity, "10.10.0.23")
+        self.assertEqual(stealer_alerts[0].target, "ptb.discordapp.com")
+
     def test_fim_ransomware_shannon_entropy_and_deception_canaries(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

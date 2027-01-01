@@ -45,21 +45,30 @@ INFOSTEALER_DROP_DOMAINS = frozenset(
         "anonfiles.com",
     }
 )
+DISCORD_WEBHOOK_DOMAINS = frozenset({"discord.com", "discordapp.com"})
 
-# Known Stratum cryptojacking ports and mining pool domain patterns
+# Known Stratum cryptojacking ports and mining pool domains
 CRYPTO_MINING_PORTS = frozenset({3333, 4444, 5555, 14433, 14444, 45700})
-CRYPTO_POOL_MARKERS = (
-    "supportxmr.com",
-    "nanopool.org",
-    "minexmr.com",
-    "hashvault.pro",
-    "2miners.com",
-    "f2pool.com",
-    "ethermine.org",
-    "unmineable.com",
-    "pool.minergate",
-    "xmrpool.",
+CRYPTO_POOL_DOMAINS = frozenset(
+    {
+        "supportxmr.com",
+        "nanopool.org",
+        "minexmr.com",
+        "hashvault.pro",
+        "2miners.com",
+        "f2pool.com",
+        "ethermine.org",
+        "unmineable.com",
+    }
 )
+CRYPTO_POOL_LABEL_KEYWORDS = frozenset({"minergate", "xmrpool"})
+
+
+def _domain_matches(domain: str, roots: frozenset[str]) -> bool:
+    """Return True iff domain equals or is a strict subdomain of an entry in roots."""
+    if not domain:
+        return False
+    return domain in roots or any(domain.endswith("." + root) for root in roots)
 
 
 INTERNAL_NETWORKS = (
@@ -497,12 +506,9 @@ def _detect_infostealer_channels(events: list[NormalizedEvent]) -> list[NDRAlert
             continue
         dom = (ev.domain or "").lower().strip(".")
         rule_l = (ev.rule_name or "").lower()
-        is_stealer_dom = dom in INFOSTEALER_DROP_DOMAINS or any(
-            dom.endswith("." + d) for d in INFOSTEALER_DROP_DOMAINS
-        )
-        is_webhook_drop = (
-            ("discord.com" in dom or "discordapp.com" in dom)
-            and ("/api/webhooks/" in rule_l or ev.bytes_out >= 100_000)
+        is_stealer_dom = _domain_matches(dom, INFOSTEALER_DROP_DOMAINS)
+        is_webhook_drop = _domain_matches(dom, DISCORD_WEBHOOK_DOMAINS) and (
+            "/api/webhooks/" in rule_l or ev.bytes_out >= 100_000
         )
         if is_stealer_dom or is_webhook_drop:
             grouped[(ev.src_ip, dom or ev.dst_ip)].append(ev)
@@ -617,7 +623,9 @@ def _detect_cryptojacking(events: list[NormalizedEvent]) -> list[NDRAlert]:
         if ev.source != "suricata" or not ev.src_ip:
             continue
         dom = (ev.domain or "").lower().strip(".")
-        is_pool_dom = bool(dom) and any(marker in dom for marker in CRYPTO_POOL_MARKERS)
+        is_pool_dom = _domain_matches(dom, CRYPTO_POOL_DOMAINS) or any(
+            lbl in CRYPTO_POOL_LABEL_KEYWORDS for lbl in dom.split(".")
+        )
         is_mining_port = (
             ev.dst_port in CRYPTO_MINING_PORTS
             and bool(ev.dst_ip)
