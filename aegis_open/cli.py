@@ -196,7 +196,8 @@ def _cmd_harden(args: argparse.Namespace) -> int:
     if args.out_script:
         out_s = Path(args.out_script)
         out_s.parent.mkdir(parents=True, exist_ok=True)
-        out_s.write_text(render_hardening_script(report), encoding="utf-8", newline="\n")
+        with open(out_s, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(render_hardening_script(report))
 
     sys.stdout.write(render_hardening_terminal(report))
     return 0

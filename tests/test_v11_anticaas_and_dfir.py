@@ -16,6 +16,7 @@ from pathlib import Path
 
 from aegis_open.code_audit import run_code_audit
 from aegis_open.dfir_triage import (
+    _detect_os_family,
     create_forensic_bundle,
     detect_executable_magic,
     run_dfir_triage,
@@ -196,6 +197,15 @@ class TestV11AntiCaaSAndDFIR(unittest.TestCase):
         pe_bytes[0x80:0x84] = b"PE\x00\x00"
         self.assertIn("PE/MZ", detect_executable_magic(bytes(pe_bytes)) or "")
         self.assertIsNone(detect_executable_magic(b"MZ plain text document that is definitely not a PE binary" * 3))
+        # macOS OS-family mapping must never confuse 'darwin' with 'windows'
+        self.assertEqual(_detect_os_family("Darwin"), "macos")
+        self.assertEqual(_detect_os_family("Windows"), "windows")
+        self.assertEqual(_detect_os_family("Linux"), "linux")
+        # macOS Universal/Fat Mach-O (2 slices) vs Java 17 .class (major version 61)
+        fat_macho = b"\xca\xfe\xba\xbe" + struct.pack(">I", 2) + b"\x00" * 64
+        java_class = b"\xca\xfe\xba\xbe" + struct.pack(">HH", 0, 61) + b"\x00" * 64
+        self.assertIn("Mach-O", detect_executable_magic(fat_macho) or "")
+        self.assertIsNone(detect_executable_magic(java_class))
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

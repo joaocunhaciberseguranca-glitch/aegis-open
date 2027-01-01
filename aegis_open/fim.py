@@ -65,7 +65,8 @@ def deploy_deception_canaries(canary_dir: Path) -> list[Path]:
     for fname, content in sorted(CANARY_TEMPLATES.items()):
         p = target / fname
         if not p.exists():
-            p.write_text(content, encoding="utf-8", newline="\n")
+            with open(p, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(content)
         created.append(p)
     return created
 

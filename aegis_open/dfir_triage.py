@@ -89,6 +89,18 @@ PRE_RANSOM_CMD_RE = re.compile(
 
 SHA256_HEX_RE = re.compile(r"\b[a-fA-F0-9]{64}\b")
 MACH_O_MAGICS = (b"\xfe\xed\xfa\xce", b"\xfe\xed\xfa\xcf", b"\xce\xfa\xed\xfe", b"\xcf\xfa\xed\xfe")
+MACH_O_FAT_BE_MAGICS = (b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf")
+MACH_O_FAT_LE_MAGICS = (b"\xbe\xba\xfe\xca", b"\xbf\xba\xfe\xca")
+
+
+def _detect_os_family(system_name: str | None = None) -> str:
+    """Normalize platform.system() without matching 'win' inside 'darwin'."""
+    name = (system_name if system_name is not None else platform.system()).lower()
+    if name.startswith("win"):
+        return "windows"
+    if name == "darwin" or "mac" in name:
+        return "macos"
+    return "linux"
 
 
 @dataclass(frozen=True)
@@ -143,6 +155,17 @@ def detect_executable_magic(header: bytes) -> str | None:
         return "ELF (Linux executable)"
     if header[:4] in MACH_O_MAGICS:
         return "Mach-O (macOS executable)"
+    # macOS Universal ("Fat") Mach-O binaries share 0xCAFEBABE with Java .class files;
+    # nfat_arch is a small architecture count (1..20), whereas Java class major_version >= 45.
+    if len(header) >= 8:
+        if header[:4] in MACH_O_FAT_BE_MAGICS:
+            nfat_arch = struct.unpack_from(">I", header, 4)[0]
+            if 1 <= nfat_arch <= 20:
+                return "Mach-O Universal/Fat (macOS executable)"
+        elif header[:4] in MACH_O_FAT_LE_MAGICS:
+            nfat_arch = struct.unpack_from("<I", header, 4)[0]
+            if 1 <= nfat_arch <= 20:
+                return "Mach-O Universal/Fat (macOS executable)"
     # Validate genuine PE header via e_lfanew -> 'PE\x00\x00' to avoid false positives on text starting with 'MZ'
     if header[:2] == b"MZ" and len(header) >= 64:
         pe_offset = struct.unpack_from("<I", header, 60)[0]
@@ -329,8 +352,7 @@ def run_dfir_triage(
     max_files: int = 2000,
 ) -> DFIRTriageReport:
     """Run read-only live DFIR triage for masquerading binaries, NTFS ADS, timestomping, and anti-forensics."""
-    os_name = platform.system().lower()
-    os_family = "windows" if "win" in os_name else ("macos" if "darwin" in os_name else "linux")
+    os_family = _detect_os_family()
     hostname_label = platform.node() or "unknown-host"
     targets = scan_paths if scan_paths is not None else _default_triage_paths()
 
@@ -505,7 +527,7 @@ def create_forensic_bundle(
             "case_id": clean_case,
             "created_utc": created_utc,
             "tool": f"aegis-open {__version__}",
-            "os_family": platform.system().lower(),
+            "os_family": _detect_os_family(),
             "hostname_sha256_prefix": hashlib.sha256(
                 (platform.node() or "unknown").encode("utf-8", errors="replace")
             ).hexdigest()[:12],

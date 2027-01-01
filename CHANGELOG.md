@@ -2,6 +2,13 @@
 
 All notable changes to `aegis-open` are documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [1.1.1] - 2027-01-01 (macOS Python 3.9, Fat Mach-O & CodeQL Hotfix)
+### Fixed
+- **macOS OS-Family Detection in DFIR Triage (`aegis_open/dfir_triage.py`):** Fixed `"win" in "darwin"` substring collision that misclassified macOS hosts as `windows` in `aegis-open triage` and `forensic-bundle`; added `_detect_os_family()` using strict prefix/exact checks.
+- **macOS Universal ("Fat") Mach-O Detection (`aegis_open/dfir_triage.py`):** Extended `DFIR-MAGIC-01` (`detect_executable_magic`) to detect macOS Universal/Fat Mach-O binaries (`0xCAFEBABE` / `0xCAFEBABF` with bounded `1 <= nfat_arch <= 20`, avoiding false positives on Java `.class` files).
+- **Stock Apple macOS Python 3.9 Compatibility (`aegis_open/fim.py`, `aegis_open/cli.py`):** Replaced Python 3.10+ `Path.write_text(..., newline="\n")` calls in `deploy_deception_canaries` and `harden --out-script` with `open(..., encoding="utf-8", newline="\n")` so all commands run natively on stock macOS Python 3.9.6.
+- **Strict Domain/Subdomain Matching (`aegis_open/ndr_engine.py`):** Replaced substring checks for Discord webhook and mining pool domains with strict exact/subdomain matching (`_domain_matches`), eliminating CodeQL `py/incomplete-url-substring-sanitization` alerts and substring false positives.
+
 ## [1.1.0] - 2027-01-01 ("Anti-CaaS & DFIR Triage")
 ### Added
 - **Anti-Cybercrime-as-a-Service (CaaS) Behavioral NDR Detectors (`aegis_open/ndr_engine.py`, now 10 detectors):**
