@@ -2,6 +2,23 @@
 
 All notable changes to `aegis-open` are documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] - 2027-01-01 ("Anti-CaaS & DFIR Triage")
+### Added
+- **Anti-Cybercrime-as-a-Service (CaaS) Behavioral NDR Detectors (`aegis_open/ndr_engine.py`, now 10 detectors):**
+  - `NDR-STEALER-01` (`CRITICAL | T1567`): Infostealer-as-a-Service C2/exfiltration channels (`api.telegram.org`, Discord webhook uploads, drop sites).
+  - `NDR-TYPO-01` (`HIGH | T1583.001`): Phishing-as-a-Service / AiTM Punycode homoglyphs (`xn--`) and bounded Levenshtein typosquatting against `--protected-domains`.
+  - `NDR-CRYPTO-01` (`HIGH | T1496`): Cryptojacking / Stratum mining pools.
+  - `NDR-PROXY-01` (`HIGH | T1090`): Botnet / residential proxy external fan-out abuse.
+- **Zero-Day Anti-Ransomware Entropy & Deception Canaries (`aegis_open/fim.py`):**
+  - Streaming Shannon entropy tracking in FIM (`RANSOMWARE_ENTROPY`, `CRITICAL | T1486` when low-entropy files jump to `>= 7.5` bits/byte upon modification).
+  - Opt-in synthetic decoy files via `aegis-open fim init --create-canaries` to trip ransomware & infostealers immediately.
+- **Live DFIR Triage & ISO/IEC 27037 Forensic Bundle (`aegis_open/dfir_triage.py`, `aegis-open triage` & `aegis-open forensic-bundle`):**
+  - Detects executable magic-bytes masquerading (`DFIR-MAGIC-01`, PE/ELF/Mach-O behind doc/image extensions, `T1036`), Windows NTFS Alternate Data Streams (`DFIR-ADS-01`, `T1564.004`), future timestomping (`DFIR-TIME-01`, `T1070.006`), pre-ransomware Shadow Copy deletion commands & Event Log clearing (`DFIR-PRERANSOM-01`, `DFIR-ANTIFOR-01`, `T1490`/`T1070`), and extra `UID 0` accounts (`DFIR-UID0-01`, `T1136`).
+  - Seals evidence into an ISO/IEC 27037 `.zip` archive with `manifest.sha256`, `chain_of_custody.json`, and `autopsy_hashset.txt` for Autopsy / NIS2 24h-72h incident reporting.
+- **Phishing-Resistant MFA (Passkeys / FIDO2) & CI Least-Privilege Rule (`CFG-CI-03`):**
+  - Updated `WIN-RDP-01` and `LNX-SSH-02` recommendations to promote Passkeys / FIDO2 (`ed25519-sk`, Windows Hello TPM) against IABs and AiTM phishing.
+  - Added `CFG-CI-03` (`CWE-275`, missing `permissions:` block in GitHub Actions) to `aegis_open/code_audit.py` (now 25 rules).
+
 ## [1.0.1] - 2027-01-01
 ### Added
 - **Zero-Friction Distribution (PyPI + GHCR):** Published `aegis-open` on PyPI (`pip install aegis-open` / `pipx run aegis-open audit`) via credential-free GitHub OIDC Trusted Publishing and hardened non-root container images on GitHub Container Registry (`ghcr.io/joaocunhaciberseguranca-glitch/aegis-open`).

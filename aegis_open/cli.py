@@ -16,10 +16,17 @@ from .code_audit import (
     run_code_audit,
 )
 from .collectors import collect_local_snapshot, load_snapshot_file
+from .dfir_triage import (
+    create_forensic_bundle,
+    render_triage_markdown,
+    render_triage_terminal,
+    run_dfir_triage,
+)
 from .diff import diff_reports, render_diff_terminal
 from .fim import (
     FIMStore,
     check_fim_baseline,
+    deploy_deception_canaries,
     init_fim_baseline,
     render_fim_markdown,
     render_fim_terminal,
@@ -342,7 +349,14 @@ def _run_ndr_cycle(
     else:
         events, sources, skipped = load_events_from_files(input_paths, forced_source=args.source)
 
-    report = analyze_ndr_events(events, sources, skipped_lines=skipped, store=store, learn=args.learn)
+    report = analyze_ndr_events(
+        events,
+        sources,
+        skipped_lines=skipped,
+        store=store,
+        learn=args.learn,
+        protected_domains=getattr(args, "protected_domains", None),
+    )
 
     if args.out_json:
         out_j = Path(args.out_json)
@@ -425,6 +439,10 @@ def _cmd_fim(args: argparse.Namespace) -> int:
 
     if action == "init":
         targets = [Path(p) for p in args.paths]
+        if getattr(args, "create_canaries", False):
+            canary_target = targets[0] if targets and targets[0].is_dir() else (targets[0].parent if targets else Path.cwd())
+            created = deploy_deception_canaries(canary_target)
+            sys.stdout.write(f"[DECEPTION] Deployed {len(created)} synthetic anti-ransomware/infostealer canary file(s) in {canary_target}.\n")
         report = init_fim_baseline(args.name, targets, store, max_files=args.max_files)
         sys.stdout.write(render_fim_terminal(report))
         return 0
@@ -510,6 +528,64 @@ def _cmd_hunt(args: argparse.Namespace) -> int:
     sys.stdout.write(render_hunt_terminal(report))
     if args.fail_on_finding and report.findings:
         return 2
+    return 0
+
+
+def _cmd_triage(args: argparse.Namespace) -> int:
+    targets = [Path(p) for p in args.paths] if args.paths else None
+    report = run_dfir_triage(
+        scan_paths=targets,
+        check_host_antiforensics=not bool(args.no_host_checks),
+        max_files=int(args.max_files),
+    )
+
+    if args.out_json:
+        out_j = Path(args.out_json)
+        out_j.parent.mkdir(parents=True, exist_ok=True)
+        out_j.write_text(json.dumps(report.to_dict(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    if args.out_md:
+        out_m = Path(args.out_md)
+        out_m.parent.mkdir(parents=True, exist_ok=True)
+        out_m.write_text(render_triage_markdown(report), encoding="utf-8")
+
+    sys.stdout.write(render_triage_terminal(report) + "\n")
+    if args.fail_on_finding and report.findings:
+        return 2
+    return 0
+
+
+def _cmd_forensic_bundle(args: argparse.Namespace) -> int:
+    artifacts = [Path(p) for p in args.artifacts]
+    try:
+        summary = create_forensic_bundle(
+            Path(args.out),
+            artifacts,
+            case_id=args.case,
+            notes=args.notes or "",
+        )
+    except ValueError as exc:
+        sys.stderr.write(f"[ERROR] {exc}\n")
+        return 1
+
+    sep = "=" * 72
+    sys.stdout.write(
+        "\n".join(
+            [
+                sep,
+                f"  aegis-open v{__version__} — ISO/IEC 27037 Sealed Forensic Evidence Bundle",
+                sep,
+                f"  Bundle ID        : {summary['bundle_id']}",
+                f"  Case ID          : {summary['case_id']}",
+                f"  Output Archive   : {summary['bundle_path']}",
+                f"  Bundle SHA-256   : {summary['bundle_sha256']}",
+                f"  Artifacts Sealed : {summary['artifact_count']} | Autopsy Hashes: {summary['autopsy_hash_count']}",
+                sep,
+                "  Includes: artifacts/*, manifest.sha256, chain_of_custody.json, autopsy_hashset.txt",
+            ]
+        )
+        + "\n"
+    )
     return 0
 
 
@@ -717,6 +793,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ndr.add_argument("--out-md", default=None, help="Write NDR report as Markdown.")
     p_ndr.add_argument("--out-iocs", default=None, help="Export external IoCs (1 per line, ready for aegis-ioc-portal review).")
     p_ndr.add_argument("--out-navigator", default=None, help="Export MITRE ATT&CK / DeTT&CT Navigator layer JSON.")
+    p_ndr.add_argument("--protected-domains", nargs="*", default=None, help="Organization domains to defend against PhaaS/AiTM typosquatting (e.g., example.org).")
     p_ndr.add_argument("--db", default=None, help="Custom SQLite database path.")
     p_ndr.add_argument("--no-save", action="store_true", help="Do not read/write SQLite baseline or run history.")
     p_ndr.set_defaults(func=_cmd_ndr)
@@ -727,6 +804,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_fim_init = fim_sub.add_parser("init", help="Create or update a named SHA-256 baseline for files/directories.")
     p_fim_init.add_argument("--name", required=True, help="Baseline name (e.g., etc-critical, system-bins).")
     p_fim_init.add_argument("--paths", nargs="+", required=True, help="Files or directories to hash recursively.")
+    p_fim_init.add_argument("--create-canaries", action="store_true", help="Plant opt-in synthetic decoy canary files (anti-ransomware/infostealer deception) in the first target directory.")
     p_fim_init.add_argument("--max-files", type=int, default=10_000, help="Maximum files to hash (default: 10000).")
     p_fim_init.add_argument("--db", default=None, help="Custom SQLite database path.")
     p_fim_init.set_defaults(func=_cmd_fim)
@@ -797,6 +875,28 @@ def build_parser() -> argparse.ArgumentParser:
     p_sbom.add_argument("--snapshot", default=None, help="Generate host inventory SBOM from an offline snapshot JSON (defaults to local host).")
     p_sbom.add_argument("--out-json", default=None, help="Write CycloneDX 1.5 SBOM JSON file (e.g., sbom.cdx.json).")
     p_sbom.set_defaults(func=_cmd_sbom)
+
+    p_triage = sub.add_parser(
+        "triage",
+        help="Live read-only DFIR triage (magic-bytes masquerading, Windows NTFS ADS, timestomping & pre-ransomware/anti-forensics).",
+    )
+    p_triage.add_argument("--paths", nargs="*", default=None, help="Optional directories/files to inspect (defaults to user Downloads/Desktop).")
+    p_triage.add_argument("--no-host-checks", action="store_true", help="Skip host-wide Event Log / shell history / /etc/passwd checks.")
+    p_triage.add_argument("--max-files", type=int, default=2000, help="Maximum files to inspect (default: 2000).")
+    p_triage.add_argument("--out-json", default=None, help="Write DFIR triage report as JSON.")
+    p_triage.add_argument("--out-md", default=None, help="Write DFIR triage report as Markdown.")
+    p_triage.add_argument("--fail-on-finding", action="store_true", help="Exit with code 2 if any DFIR indicator is detected.")
+    p_triage.set_defaults(func=_cmd_triage)
+
+    p_bundle = sub.add_parser(
+        "forensic-bundle",
+        help="Create an ISO/IEC 27037 sealed forensic .zip bundle (manifest.sha256, chain_of_custody.json & autopsy_hashset.txt).",
+    )
+    p_bundle.add_argument("--case", required=True, help="Incident or investigation ID (e.g., INC-2027-001).")
+    p_bundle.add_argument("--artifacts", nargs="+", required=True, help="One or more evidence/report files to seal.")
+    p_bundle.add_argument("--out", required=True, help="Output .zip path (e.g., incident_bundle.zip).")
+    p_bundle.add_argument("--notes", default="", help="Optional chain-of-custody notes.")
+    p_bundle.set_defaults(func=_cmd_forensic_bundle)
 
     p_hist = sub.add_parser("history", help="List previous audit runs from local SQLite store.")
     p_hist.add_argument("--db", default=None, help="Custom SQLite database path.")

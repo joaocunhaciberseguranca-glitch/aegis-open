@@ -1,4 +1,4 @@
-# `aegis-open` — Lightweight, Offline-First Security Auditor, RBVM, FIM, Memory Hunter, Behavioral NDR, GRC Dossier & Defensive MCP (`v1.0.1`)
+# `aegis-open` — Lightweight, Offline-First Security Auditor, RBVM, FIM, Memory Hunter, Behavioral NDR, DFIR Triage, GRC Dossier & Defensive MCP (`v1.1.0`)
 
 [![PyPI version](https://img.shields.io/pypi/v/aegis-open.svg)](https://pypi.org/project/aegis-open/)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/19088/badge)](https://www.bestpractices.dev/projects/19088)
@@ -186,7 +186,7 @@ python -m unittest discover -s tests -v
 | `PERS-MAC-SUID` | macOS | Anomalous SUID executables in `/tmp` or `/var/tmp` | `T1548.001` |
 | `MEM-MAC-CMD` | macOS | Suspicious live in-memory command line | `T1059` |
 
-## Module 2 Behavioral NDR Detectors (`v0.3.0+`)
+## Module 2 Behavioral NDR Detectors (`v0.3.0+`, expanded Anti-CaaS in `v1.1.0`)
 | Rule ID | Detection | Technique |
 |---|---|---|
 | `NDR-BEACON-01` | Periodic C2 beaconing (low inter-arrival CV $\le 0.25$) | `T1071` |
@@ -194,7 +194,24 @@ python -m unittest discover -s tests -v
 | `NDR-DNS-01` | DNS tunneling / DGA (Shannon entropy $\ge 3.8$ & high-cardinality labels) | `T1071.004` |
 | `NDR-DEST-01` | First-time external destination outside learned host baseline | `T1102` |
 | `NDR-SCAN-01` | Internal lateral port sweep ($\ge 8$ ports) or host sweep ($\ge 5$ hosts) in 300s | `T1046` |
+| `NDR-STEALER-01` | Infostealer-as-a-Service C2/exfiltration channels (Telegram API, Discord webhooks, drop sites) | `T1567` |
+| `NDR-TYPO-01` | Phishing-as-a-Service Punycode (`xn--`) & Levenshtein typosquatting (`--protected-domains`) | `T1583.001` |
+| `NDR-CRYPTO-01` | Cryptojacking / Stratum mining pool traffic | `T1496` |
+| `NDR-PROXY-01` | Botnet / residential proxy external fan-out ($\ge 25$ external destinations on non-standard ports) | `T1090` |
 | `NDR-CORR-01` | Cross-source kill-chain correlation (Suricata + Wazuh + DLP on same entity) | `T1041` |
+
+## Live DFIR Triage, Anti-Ransomware Canaries & ISO/IEC 27037 Bundle (`v1.1.0`)
+```bash
+# Deploy opt-in synthetic decoy canaries & initialize SHA-256 + Shannon entropy FIM baseline
+aegis-open fim init --name critical-docs --paths ./docs --create-canaries
+aegis-open fim check --name critical-docs --fail-on-change  # Detects T1486 zero-day ransomware entropy jump >= 7.5 bits/byte
+
+# Run read-only DFIR triage (PE/ELF/Mach-O masquerading, Windows NTFS ADS, timestomping, anti-forensics & pre-ransomware)
+aegis-open triage --paths ~/Downloads --out-json triage.json --fail-on-finding
+
+# Seal evidence into an ISO/IEC 27037 .zip bundle (manifest.sha256 + chain_of_custody.json + autopsy_hashset.txt)
+aegis-open forensic-bundle --case INC-2027-001 --artifacts audit.json hunt.json triage.json --out incident_bundle.zip
+```
 
 ## Module 1 Audit Checks (`v0.4.0+`)
 - **Windows (20 OS checks + software baseline):** Defender Real-Time Protection, Defender ASR Rules, Windows Firewall (Domain/Private/Public), SMBv1 disabled, Non-Default SMB Shares, Exposed `0.0.0.0` TCP Listeners, RDP + NLA, UAC (`EnableLUA`), PowerShell ExecutionPolicy, PowerShell Script Block Logging (Event ID 4104), Command-Line Process Auditing (Event ID 4688), Sysmon telemetry, LLMNR disabled, WDigest cleartext disabled, LSA Protection (`RunAsPPL`), Built-in Guest disabled, Local Administrators count, Startup Persistence (`Run`/`RunOnce`) review, BitLocker, and Installed Software Inventory (`Uninstall` Registry).

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import sqlite3
 import uuid
 from contextlib import closing
@@ -20,6 +21,57 @@ from .storage import _restrict_permissions, default_db_path
 
 HASH_CHUNK_BYTES = 65_536
 DEFAULT_MAX_FILE_BYTES = 100 * 1024 * 1024  # 100 MB safety cap per file
+RANSOMWARE_HIGH_ENTROPY_THRESHOLD = 7.5
+RANSOMWARE_LOW_ENTROPY_CEILING = 6.5
+
+CANARY_TEMPLATES: dict[str, str] = {
+    "00_aegis_canary_passwords_backup.txt": (
+        "# AEGIS-OPEN DECEPTION CANARY — SYNTHETIC FAKE DATA (DO NOT MODIFY OR DELETE)\n"
+        "# If a ransomware or infostealer modifies/encrypts this file, aegis-open fim triggers CRITICAL (T1486).\n"
+        + ("service=demo-portal-canary  account=decoy_operator_00  note=synthetic_canary_record_not_real\n" * 18)
+    ),
+    "00_aegis_canary_finance_ledger.csv": (
+        "record_id,department,iban_placeholder,status,notes\n"
+        + ("CANARY-001,Finance-Decoy,PT50000000000000000000000,SYNTHETIC,AEGIS_DECEPTION_CANARY_NOT_REAL_DATA\n" * 18)
+    ),
+    "00_aegis_canary_wallet_seed.txt": (
+        "# AEGIS-OPEN DECEPTION CANARY — SYNTHETIC HONEYCRED (NOT A REAL CRYPTO WALLET)\n"
+        + ("decoy_wallet_entry=alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu\n" * 18)
+    ),
+}
+
+
+def _byte_shannon_entropy(data: bytes) -> float:
+    """Compute Shannon entropy in bits/byte (0.0..8.0) on a bounded sample."""
+    if not data:
+        return 0.0
+    counts = [0] * 256
+    for b in data:
+        counts[b] += 1
+    n = len(data)
+    ent = 0.0
+    for c in counts:
+        if c:
+            p = c / n
+            ent -= p * math.log2(p)
+    return round(ent, 3)
+
+
+def deploy_deception_canaries(canary_dir: Path) -> list[Path]:
+    """Create opt-in synthetic low-entropy decoy files for zero-day ransomware & infostealer detection."""
+    target = canary_dir.resolve()
+    target.mkdir(parents=True, exist_ok=True)
+    created: list[Path] = []
+    for fname, content in sorted(CANARY_TEMPLATES.items()):
+        p = target / fname
+        if not p.exists():
+            p.write_text(content, encoding="utf-8", newline="\n")
+        created.append(p)
+    return created
+
+
+def _is_canary_path(path_str: str) -> bool:
+    return "aegis_canary" in Path(path_str).name.lower()
 
 
 @dataclass(frozen=True)
@@ -29,6 +81,7 @@ class FileRecord:
     size_bytes: int
     mode_octal: str
     mtime_ns: int
+    entropy_bits: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -74,11 +127,14 @@ def hash_file_sha256(path: Path, max_bytes: int = DEFAULT_MAX_FILE_BYTES) -> Fil
         if st.st_size > max_bytes:
             return None
         h = hashlib.sha256()
+        first_chunk = b""
         with open(path, "rb") as fh:
             while True:
                 chunk = fh.read(HASH_CHUNK_BYTES)
                 if not chunk:
                     break
+                if not first_chunk:
+                    first_chunk = chunk
                 h.update(chunk)
         return FileRecord(
             path=str(path.resolve()),
@@ -86,6 +142,7 @@ def hash_file_sha256(path: Path, max_bytes: int = DEFAULT_MAX_FILE_BYTES) -> Fil
             size_bytes=int(st.st_size),
             mode_octal=oct(st.st_mode & 0o777),
             mtime_ns=int(st.st_mtime_ns),
+            entropy_bits=_byte_shannon_entropy(first_chunk),
         )
     except OSError:
         return None
@@ -206,6 +263,7 @@ class FIMStore:
                 size_bytes=int(v["size_bytes"]),
                 mode_octal=str(v["mode_octal"]),
                 mtime_ns=int(v["mtime_ns"]),
+                entropy_bits=float(v.get("entropy_bits", 0.0)),
             )
             for k, v in raw_recs.items()
         }
@@ -279,29 +337,61 @@ def check_fim_baseline(
     changes: list[FIMChange] = []
     for path_str, old_rec in sorted(baseline_recs.items()):
         new_rec = current_recs.get(path_str)
+        is_canary = _is_canary_path(path_str)
         if new_rec is None:
             changes.append(
                 FIMChange(
                     path=path_str,
                     change_type="DELETED",
-                    severity="high",
-                    mitre="T1070.004",
-                    detail="Baseline file was removed or became unreadable.",
+                    severity="critical" if is_canary else "high",
+                    mitre="T1486" if is_canary else "T1070.004",
+                    detail=(
+                        "CANARY DECOY TRIGGERED: deception canary was deleted (suspected ransomware/infostealer activity)."
+                        if is_canary
+                        else "Baseline file was removed or became unreadable."
+                    ),
                     old_sha256=old_rec.sha256,
                 )
             )
         elif new_rec.sha256 != old_rec.sha256:
-            changes.append(
-                FIMChange(
-                    path=path_str,
-                    change_type="MODIFIED",
-                    severity="critical",
-                    mitre="T1554",
-                    detail=f"SHA-256 mismatch (size {old_rec.size_bytes} -> {new_rec.size_bytes} bytes).",
-                    old_sha256=old_rec.sha256,
-                    new_sha256=new_rec.sha256,
-                )
+            ransomware_jump = (
+                old_rec.entropy_bits < RANSOMWARE_LOW_ENTROPY_CEILING
+                and new_rec.entropy_bits >= RANSOMWARE_HIGH_ENTROPY_THRESHOLD
+                and new_rec.size_bytes >= 256
             )
+            if ransomware_jump:
+                prefix = "CANARY TRIGGERED — " if is_canary else ""
+                changes.append(
+                    FIMChange(
+                        path=path_str,
+                        change_type="RANSOMWARE_ENTROPY",
+                        severity="critical",
+                        mitre="T1486",
+                        detail=(
+                            f"{prefix}Zero-day ransomware encryption suspected! Shannon entropy jumped "
+                            f"{old_rec.entropy_bits:.2f} -> {new_rec.entropy_bits:.2f} bits/byte "
+                            f"(size {old_rec.size_bytes} -> {new_rec.size_bytes} bytes)."
+                        ),
+                        old_sha256=old_rec.sha256,
+                        new_sha256=new_rec.sha256,
+                    )
+                )
+            else:
+                prefix = "CANARY DECOY TRIGGERED — " if is_canary else ""
+                changes.append(
+                    FIMChange(
+                        path=path_str,
+                        change_type="MODIFIED",
+                        severity="critical",
+                        mitre="T1554",
+                        detail=(
+                            f"{prefix}SHA-256 mismatch (size {old_rec.size_bytes} -> {new_rec.size_bytes} bytes, "
+                            f"entropy {old_rec.entropy_bits:.2f} -> {new_rec.entropy_bits:.2f} bits/byte)."
+                        ),
+                        old_sha256=old_rec.sha256,
+                        new_sha256=new_rec.sha256,
+                    )
+                )
         elif new_rec.mode_octal != old_rec.mode_octal:
             changes.append(
                 FIMChange(

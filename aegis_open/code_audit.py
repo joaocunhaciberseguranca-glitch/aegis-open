@@ -331,10 +331,13 @@ def _audit_sshd(rel: str, lines: list[str], findings: list[CodeAuditFinding]) ->
 
 def _audit_github_workflow(rel: str, lines: list[str], findings: list[CodeAuditFinding]) -> None:
     full = "\n".join(lines)
+    has_permissions_block = False
     for idx, raw in enumerate(lines, start=1):
         s = raw.strip().lower()
         if s.startswith("#"):
             continue
+        if re.match(r"^permissions\s*:", s):
+            has_permissions_block = True
         if "permissions:" in s and "write-all" in s:
             findings.append(
                 CodeAuditFinding(
@@ -363,6 +366,20 @@ def _audit_github_workflow(rel: str, lines: list[str], findings: list[CodeAuditF
                     owasp_or_cis="OWASP CICD-SEC-4 | ISO A.8.25",
                 )
             )
+    if not has_permissions_block and "jobs:" in full.lower():
+        findings.append(
+            CodeAuditFinding(
+                rule_id="CFG-CI-03",
+                severity="medium",
+                category="ci",
+                file_path=rel,
+                line=1,
+                title="GitHub Actions Workflow Missing Explicit Least-Privilege permissions Block",
+                detail="Workflow does not explicitly restrict GITHUB_TOKEN permissions (CWE-275 / CodeQL).",
+                remediation="Add 'permissions:\\n  contents: read' at workflow root and grant write scopes per job only when needed.",
+                owasp_or_cis="OWASP CICD-SEC-2 | CWE-275",
+            )
+        )
 
 
 def _audit_generic_secrets_and_owasp(
@@ -679,7 +696,7 @@ def run_code_audit(target: Path, max_files: int = 2000) -> CodeAuditReport:
         findings=findings,
         max_severity=max_sev,
         files_by_category=dict(sorted(files_by_cat.items())),
-        rules_evaluated=24,
+        rules_evaluated=25,
         duration_ms=round((time.perf_counter() - t0) * 1000.0, 1),
     )
 

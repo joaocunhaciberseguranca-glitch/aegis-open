@@ -36,6 +36,31 @@ OS_CONNECTIVITY_CHECK_DOMAINS = frozenset(
     }
 )
 
+# High-risk Infostealer-as-a-Service C2 / drop channels (Lumma, RedLine, Vidar, Raccoon)
+INFOSTEALER_DROP_DOMAINS = frozenset(
+    {
+        "api.telegram.org",
+        "paste.ee",
+        "transfer.sh",
+        "anonfiles.com",
+    }
+)
+
+# Known Stratum cryptojacking ports and mining pool domain patterns
+CRYPTO_MINING_PORTS = frozenset({3333, 4444, 5555, 14433, 14444, 45700})
+CRYPTO_POOL_MARKERS = (
+    "supportxmr.com",
+    "nanopool.org",
+    "minexmr.com",
+    "hashvault.pro",
+    "2miners.com",
+    "f2pool.com",
+    "ethermine.org",
+    "unmineable.com",
+    "pool.minergate",
+    "xmrpool.",
+)
+
 
 INTERNAL_NETWORKS = (
     ipaddress.ip_network("10.0.0.0/8"),
@@ -444,12 +469,260 @@ def _correlate_multi_signal(events: list[NormalizedEvent], base_alerts: list[NDR
     return correlated
 
 
+def _levenshtein_distance(a: str, b: str, max_dist: int = 2) -> int:
+    """Bounded Levenshtein edit distance for offline typosquatting detection."""
+    if a == b:
+        return 0
+    if abs(len(a) - len(b)) > max_dist:
+        return max_dist + 1
+    prev = list(range(len(b) + 1))
+    for i, ch_a in enumerate(a, start=1):
+        curr = [i] + [0] * len(b)
+        row_min = i
+        for j, ch_b in enumerate(b, start=1):
+            cost = 0 if ch_a == ch_b else 1
+            curr[j] = min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost)
+            row_min = min(row_min, curr[j])
+        if row_min > max_dist:
+            return max_dist + 1
+        prev = curr
+    return prev[-1]
+
+
+def _detect_infostealer_channels(events: list[NormalizedEvent]) -> list[NDRAlert]:
+    """NDR-STEALER-01: Detect Infostealer-as-a-Service C2/exfiltration channels (Telegram API, Discord webhooks, drop sites)."""
+    grouped: dict[tuple[str, str], list[NormalizedEvent]] = defaultdict(list)
+    for ev in events:
+        if ev.source != "suricata" or not ev.src_ip:
+            continue
+        dom = (ev.domain or "").lower().strip(".")
+        rule_l = (ev.rule_name or "").lower()
+        is_stealer_dom = dom in INFOSTEALER_DROP_DOMAINS or any(
+            dom.endswith("." + d) for d in INFOSTEALER_DROP_DOMAINS
+        )
+        is_webhook_drop = (
+            ("discord.com" in dom or "discordapp.com" in dom)
+            and ("/api/webhooks/" in rule_l or ev.bytes_out >= 100_000)
+        )
+        if is_stealer_dom or is_webhook_drop:
+            grouped[(ev.src_ip, dom or ev.dst_ip)].append(ev)
+
+    alerts: list[NDRAlert] = []
+    for (src_ip, target), evs in sorted(grouped.items()):
+        evs_sorted = sorted(evs, key=lambda e: e.epoch_ts)
+        total_out = sum(e.bytes_out for e in evs_sorted)
+        iocs = [target] + ([evs_sorted[0].dst_ip] if evs_sorted[0].dst_ip and evs_sorted[0].dst_ip != target else [])
+        alerts.append(
+            NDRAlert(
+                alert_id=f"ndr-{uuid.uuid4().hex[:8]}",
+                rule_id="NDR-STEALER-01",
+                title="Suspected Infostealer-as-a-Service C2 / Exfiltration Channel",
+                severity="critical" if total_out >= 50_000 or len(evs_sorted) >= 2 else "high",
+                risk_score=88 if total_out >= 50_000 else 80,
+                confidence="high" if total_out >= 50_000 else "medium",
+                mitre="T1567",
+                src_entity=src_ip,
+                target=target,
+                explanation=(
+                    f"{src_ip} communicated with known Infostealer exfiltration channel {target} "
+                    f"({len(evs_sorted)} event(s), outbound={total_out / 1000:.1f} KB)."
+                ),
+                evidence_count=len(evs_sorted),
+                first_seen_utc=evs_sorted[0].timestamp_utc,
+                last_seen_utc=evs_sorted[-1].timestamp_utc,
+                recommended_action=(
+                    f"Immediately inspect running processes & browser credential stores on {src_ip}; "
+                    "revoke active browser sessions/tokens and rotate exposed credentials."
+                ),
+                iocs=sorted({x for x in iocs if _is_external_ioc(x)}),
+            )
+        )
+    return alerts
+
+
+def _detect_typosquatting_and_homoglyphs(
+    events: list[NormalizedEvent],
+    protected_domains: list[str] | None = None,
+) -> list[NDRAlert]:
+    """NDR-TYPO-01: Detect PhaaS/AiTM Punycode homoglyphs (xn--) and typosquatting against protected domains."""
+    protected_bases = sorted(
+        {_base_domain(d) for d in (protected_domains or []) if d and "." in d}
+    )
+    flagged: dict[tuple[str, str], tuple[str, list[NormalizedEvent]]] = {}
+
+    for ev in events:
+        if ev.source != "suricata" or not ev.src_ip or not ev.domain:
+            continue
+        dom = ev.domain.lower().strip(".")
+        base = _base_domain(dom)
+        reason = ""
+
+        # 1. Punycode IDN homoglyph label (e.g. xn--...)
+        if any(lbl.startswith("xn--") for lbl in dom.split(".")):
+            reason = f"Punycode IDN homoglyph domain '{dom}' observed (classic AiTM phishing disguise)"
+
+        # 2. Levenshtein typosquatting against organization's protected domains
+        if not reason and protected_bases and base not in protected_bases:
+            obs_sld = base.split(".")[0]
+            for prot in protected_bases:
+                prot_sld = prot.split(".")[0]
+                if len(prot_sld) < 4:
+                    continue
+                dist = _levenshtein_distance(obs_sld, prot_sld, max_dist=2)
+                if 1 <= dist <= 2:
+                    reason = (
+                        f"Domain '{base}' is within edit distance {dist} of protected domain '{prot}' "
+                        "(suspected PhaaS / AiTM typosquatting)"
+                    )
+                    break
+
+        if reason:
+            key = (ev.src_ip, base)
+            if key not in flagged:
+                flagged[key] = (reason, [])
+            flagged[key][1].append(ev)
+
+    alerts: list[NDRAlert] = []
+    for (src_ip, target), (reason, evs) in sorted(flagged.items()):
+        evs_sorted = sorted(evs, key=lambda e: e.epoch_ts)
+        alerts.append(
+            NDRAlert(
+                alert_id=f"ndr-{uuid.uuid4().hex[:8]}",
+                rule_id="NDR-TYPO-01",
+                title="Suspected Phishing-as-a-Service (Punycode / Typosquatting) Domain",
+                severity="high",
+                risk_score=78,
+                confidence="high",
+                mitre="T1583.001",
+                src_entity=src_ip,
+                target=target,
+                explanation=f"{src_ip} resolved/contacted {target}: {reason}.",
+                evidence_count=len(evs_sorted),
+                first_seen_utc=evs_sorted[0].timestamp_utc,
+                last_seen_utc=evs_sorted[-1].timestamp_utc,
+                recommended_action=(
+                    f"Warn user on {src_ip}, block {target} in DNS/aegis-ioc-portal, and revoke session cookies "
+                    "(use FIDO2/Passkeys to prevent AiTM token theft)."
+                ),
+                iocs=[target],
+            )
+        )
+    return alerts
+
+
+def _detect_cryptojacking(events: list[NormalizedEvent]) -> list[NDRAlert]:
+    """NDR-CRYPTO-01: Detect Cryptojacking / Stratum mining pool connections."""
+    grouped: dict[tuple[str, str], list[NormalizedEvent]] = defaultdict(list)
+    for ev in events:
+        if ev.source != "suricata" or not ev.src_ip:
+            continue
+        dom = (ev.domain or "").lower().strip(".")
+        is_pool_dom = bool(dom) and any(marker in dom for marker in CRYPTO_POOL_MARKERS)
+        is_mining_port = (
+            ev.dst_port in CRYPTO_MINING_PORTS
+            and bool(ev.dst_ip)
+            and is_external_ip(ev.dst_ip)
+        )
+        if is_pool_dom or is_mining_port:
+            grouped[(ev.src_ip, dom or ev.dst_ip)].append(ev)
+
+    alerts: list[NDRAlert] = []
+    for (src_ip, target), evs in sorted(grouped.items()):
+        evs_sorted = sorted(evs, key=lambda e: e.epoch_ts)
+        ports = sorted({str(e.dst_port) for e in evs_sorted if e.dst_port})
+        iocs = [target] + ([evs_sorted[0].dst_ip] if evs_sorted[0].dst_ip and evs_sorted[0].dst_ip != target else [])
+        alerts.append(
+            NDRAlert(
+                alert_id=f"ndr-{uuid.uuid4().hex[:8]}",
+                rule_id="NDR-CRYPTO-01",
+                title="Cryptojacking / Stratum Mining Pool Traffic Suspected",
+                severity="high",
+                risk_score=76,
+                confidence="high",
+                mitre="T1496",
+                src_entity=src_ip,
+                target=target,
+                explanation=(
+                    f"{src_ip} connected to suspected mining pool {target} "
+                    f"(ports={','.join(ports) or 'n/a'}, {len(evs_sorted)} event(s))."
+                ),
+                evidence_count=len(evs_sorted),
+                first_seen_utc=evs_sorted[0].timestamp_utc,
+                last_seen_utc=evs_sorted[-1].timestamp_utc,
+                recommended_action=(
+                    f"Run 'aegis-open hunt' on {src_ip} to check for fileless/cron miners and block {target} in aegis-ioc-portal."
+                ),
+                iocs=sorted({x for x in iocs if _is_external_ioc(x)}),
+            )
+        )
+    return alerts
+
+
+def _detect_proxy_botnet_fanout(events: list[NormalizedEvent]) -> list[NDRAlert]:
+    """NDR-PROXY-01: Detect residential proxy / botnet fan-out (>=25 distinct external destinations on non-standard ports in 300s)."""
+    by_src: dict[str, list[NormalizedEvent]] = defaultdict(list)
+    for ev in events:
+        if (
+            ev.source == "suricata"
+            and ev.src_ip
+            and is_internal_ip(ev.src_ip)
+            and ev.dst_ip
+            and is_external_ip(ev.dst_ip)
+            and ev.dst_port is not None
+            and ev.dst_port not in COMMON_SAFE_PORTS
+        ):
+            by_src[ev.src_ip].append(ev)
+
+    alerts: list[NDRAlert] = []
+    for src_ip, evs in sorted(by_src.items()):
+        evs_sorted = sorted(evs, key=lambda e: e.epoch_ts)
+        best_dests: set[str] = set()
+        best_slice: list[NormalizedEvent] = []
+        left = 0
+        for right, ev in enumerate(evs_sorted):
+            while ev.epoch_ts - evs_sorted[left].epoch_ts > 300.0:
+                left += 1
+            window = evs_sorted[left : right + 1]
+            dests = {e.dst_ip for e in window if e.dst_ip}
+            if len(dests) > len(best_dests):
+                best_dests = dests
+                best_slice = window
+
+        if len(best_dests) >= 25:
+            alerts.append(
+                NDRAlert(
+                    alert_id=f"ndr-{uuid.uuid4().hex[:8]}",
+                    rule_id="NDR-PROXY-01",
+                    title="Anomalous External Fan-Out (Botnet / Residential Proxy Abuse Suspected)",
+                    severity="high",
+                    risk_score=78,
+                    confidence="high",
+                    mitre="T1090",
+                    src_entity=src_ip,
+                    target=f"{len(best_dests)} external destination(s)",
+                    explanation=(
+                        f"Internal host {src_ip} contacted {len(best_dests)} distinct external IPs on non-standard "
+                        "ports within <=300s (characteristic of botnet or residential proxy malware)."
+                    ),
+                    evidence_count=len(best_slice),
+                    first_seen_utc=best_slice[0].timestamp_utc,
+                    last_seen_utc=best_slice[-1].timestamp_utc,
+                    recommended_action=(
+                        f"Isolate {src_ip} and run 'aegis-open hunt' to identify unauthorized proxy/botnet binaries."
+                    ),
+                    iocs=[],
+                )
+            )
+    return alerts
+
+
 def analyze_ndr_events(
     events: list[NormalizedEvent],
     sources_ingested: dict[str, int],
     skipped_lines: int = 0,
     store: NDRBaselineStore | None = None,
     learn: bool = False,
+    protected_domains: list[str] | None = None,
 ) -> NDRReport:
     """Run lightweight behavioral NDR analysis (or baseline learning) over normalized events."""
     mode = "learn" if learn else "detect"
@@ -464,6 +737,10 @@ def analyze_ndr_events(
         alerts.extend(_detect_dns_tunneling(events))
         alerts.extend(_detect_rare_destinations(events, store))
         alerts.extend(_detect_internal_scan(events))
+        alerts.extend(_detect_infostealer_channels(events))
+        alerts.extend(_detect_typosquatting_and_homoglyphs(events, protected_domains=protected_domains))
+        alerts.extend(_detect_cryptojacking(events))
+        alerts.extend(_detect_proxy_botnet_fanout(events))
         alerts.extend(_correlate_multi_signal(events, alerts))
         alerts.sort(key=lambda a: (-a.risk_score, a.rule_id, a.src_entity))
 

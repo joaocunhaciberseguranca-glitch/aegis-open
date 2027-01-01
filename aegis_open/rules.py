@@ -64,7 +64,7 @@ def _evaluate_windows(checks: dict[str, object]) -> list[Finding]:
     elif nla_on is True:
         out.append(Finding("WIN-RDP-01", "Remote Desktop (RDP) & Network Level Authentication", "PASS", "high", "access", "RDP is enabled with Network Level Authentication (NLA) enforced.", "No action required.", "CIS 4.8", "A.8.5", "Art. 21(2)(i)"))
     elif nla_on is False:
-        out.append(Finding("WIN-RDP-01", "Remote Desktop (RDP) & Network Level Authentication", "WARNING", "high", "access", "RDP is enabled WITHOUT Network Level Authentication (NLA).", "Set-ItemProperty 'HKLM:\\System\\CurrentControlSet\\Control\\Terminal Server\\WinStations\\RDP-Tcp' -Name UserAuthentication -Value 1", "CIS 4.8", "A.8.5", "Art. 21(2)(i)"))
+        out.append(Finding("WIN-RDP-01", "Remote Desktop (RDP) & Network Level Authentication", "WARNING", "high", "access", "RDP is enabled WITHOUT Network Level Authentication (NLA) — prime Initial Access Broker target; enforce NLA + phishing-resistant MFA (Passkeys/FIDO2/Windows Hello).", "Set-ItemProperty 'HKLM:\\System\\CurrentControlSet\\Control\\Terminal Server\\WinStations\\RDP-Tcp' -Name UserAuthentication -Value 1", "CIS 4.8", "A.8.5", "Art. 21(2)(j)"))
     else:
         out.append(Finding("WIN-RDP-01", "Remote Desktop (RDP) & Network Level Authentication", "SKIPPED", "high", "access", "RDP is enabled but NLA status could not be verified.", "Verify UserAuthentication=1 under RDP-Tcp.", "CIS 4.8", "A.8.5", "Art. 21(2)(i)"))
 
@@ -235,7 +235,7 @@ def _evaluate_linux(checks: dict[str, object]) -> list[Finding]:
     elif str(val).lower() == "no":
         out.append(Finding("LNX-SSH-02", "SSH Key-Only Authentication", "PASS", "medium", "access", "SSH PasswordAuthentication is disabled (key-based auth).", "No action required.", "CIS 6.3", "A.8.5", "Art. 21(2)(j)", "T1110"))
     else:
-        out.append(Finding("LNX-SSH-02", "SSH Key-Only Authentication", "SUGGESTION", "medium", "access", f"SSH PasswordAuthentication is '{val}' (prefer SSH keys + MFA).", "After verifying SSH key login, set 'PasswordAuthentication no' in /etc/ssh/sshd_config", "CIS 6.3", "A.8.5", "Art. 21(2)(j)", "T1110"))
+        out.append(Finding("LNX-SSH-02", "SSH Key-Only / FIDO2 Passkey Authentication", "SUGGESTION", "medium", "access", f"SSH PasswordAuthentication is '{val}' (prefer FIDO2/Passkey SSH keys 'ed25519-sk' + phishing-resistant MFA).", "After verifying SSH key/FIDO2 login (ssh-keygen -t ed25519-sk), set 'PasswordAuthentication no' in /etc/ssh/sshd_config", "CIS 6.3", "A.8.5", "Art. 21(2)(j)", "T1110"))
 
     # LNX-FW-01: Host Firewall
     val = checks.get("firewall_active")
