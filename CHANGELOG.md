@@ -2,6 +2,12 @@
 
 All notable changes to `aegis-open` are documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [1.0.1] - 2027-01-01
+### Added
+- **Zero-Friction Distribution (PyPI + GHCR):** Published `aegis-open` on PyPI (`pip install aegis-open` / `pipx run aegis-open audit`) via credential-free GitHub OIDC Trusted Publishing and hardened non-root container images on GitHub Container Registry (`ghcr.io/joaocunhaciberseguranca-glitch/aegis-open`).
+- **Supply-Chain Provenance & Checksums:** Automated release workflow (`.github/workflows/release.yml`) generates SLSA Build Provenance Attestations (Sigstore OIDC) for wheels, sdists, CycloneDX 1.5 SBOMs, `SHA256SUMS.txt`, and GHCR container digests.
+- **CI Least-Privilege Hardening:** Added explicit `permissions: contents: read` in `.github/workflows/ci.yml` (`CWE-275` / CodeQL clean).
+
 ## [1.0.0] - 2026-12-31
 ### Added
 - **Investigation-Scoped MCP Privacy (`aegis_open/mcp_privacy.py`, `deploy/aegis_mcp_server.py`):** Added `InvestigationSanitizerRegistry` and optional `investigation_id` across all 6 read-only MCP tools. Identical hosts, users, and private IPs correlate consistently across consecutive tool calls inside the same investigation using in-memory HMAC-SHA256 tokens (`[HOST_XXXXXX]`, `[USER_XXXXXX]`), while fresh ephemeral 128-bit CSPRNG salts guarantee zero cross-case linkability (and credentials stay irreversibly `[SECRET_REDACTED]`).

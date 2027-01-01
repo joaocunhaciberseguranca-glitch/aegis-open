@@ -1,5 +1,6 @@
-# `aegis-open` — Lightweight, Offline-First Security Auditor, RBVM, FIM, Memory Hunter, Behavioral NDR, GRC Dossier & Defensive MCP (`v1.0.0`)
+# `aegis-open` — Lightweight, Offline-First Security Auditor, RBVM, FIM, Memory Hunter, Behavioral NDR, GRC Dossier & Defensive MCP (`v1.0.1`)
 
+[![PyPI version](https://img.shields.io/pypi/v/aegis-open.svg)](https://pypi.org/project/aegis-open/)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/19088/badge)](https://www.bestpractices.dev/projects/19088)
 [![CI](https://github.com/joaocunhaciberseguranca-glitch/aegis-open/actions/workflows/ci.yml/badge.svg)](https://github.com/joaocunhaciberseguranca-glitch/aegis-open/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
@@ -19,6 +20,19 @@
 > **Honest Disclaimer:** `aegis-open` is a lightweight open-source defense tool. Audits and hunts are strictly read-only, hardening scripts are dry-run by default, NDR IoC blocking requires human approval, and the software does not by itself certify GDPR, NIS2, or ISO/IEC 27001 compliance.
 
 ## Quick Start (Python 3.9+, Zero External Dependencies)
+
+### Install in 10 Seconds (PyPI, `pipx`, or GHCR Container)
+```bash
+# Option A: Zero-install one-liner with pipx
+pipx run aegis-open audit
+
+# Option B: Standard pip install (0 third-party dependencies)
+pip install aegis-open
+aegis-open audit
+
+# Option C: Hardened non-root container (SLSA Sigstore attested)
+docker run --rm ghcr.io/joaocunhaciberseguranca-glitch/aegis-open:latest --help
+```
 
 ### 1. Secure-by-Default Auditor (`audit`, `harden`, `diff`, `history`)
 ```powershell
