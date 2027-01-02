@@ -1,6 +1,7 @@
 # `aegis-open` — Lightweight, Offline-First Security Auditor, RBVM, Anti-Ransomware FIM 2.0, Memory Hunter, Behavioral NDR, DFIR Triage, Dwell-Time Sentinel, AI-Guard, Fleet GRC Dossier & Defensive MCP (`v1.2.0`)
 
 [![PyPI version](https://img.shields.io/pypi/v/aegis-open.svg)](https://pypi.org/project/aegis-open/)
+[![Live Interactive Demos](https://img.shields.io/badge/Live%20Demos-GitHub%20Pages-0284c7.svg)](https://joaocunhaciberseguranca-glitch.github.io/aegis-open/)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/19088/badge)](https://www.bestpractices.dev/projects/19088)
 [![CI](https://github.com/joaocunhaciberseguranca-glitch/aegis-open/actions/workflows/ci.yml/badge.svg)](https://github.com/joaocunhaciberseguranca-glitch/aegis-open/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)

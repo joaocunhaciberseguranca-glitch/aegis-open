@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>aegis-open Enterprise Fleet Dossier — Aegis 3-OS Live Lab Fleet (Sanitized Demo)</title>
+<style>
+  :root { --bg:#0b1120; --card:#111827; --bd:#1f2937; --fg:#f1f5f9; --mut:#94a3b8; --acc:#38bdf8; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:24px; background:var(--bg); color:var(--fg); font:14px/1.55 system-ui,-apple-system,Segoe UI,sans-serif; }
+  .wrap { max-width:1200px; margin:0 auto; }
+  header { display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:16px; border-bottom:1px solid var(--bd); padding-bottom:16px; margin-bottom:20px; }
+  h1 { margin:0 0 6px; font-size:22px; }
+  h2 { margin:0 0 12px; font-size:16px; color:var(--acc); }
+  .meta { color:var(--mut); font-size:12px; }
+  .pill { display:inline-block; padding:6px 14px; border-radius:999px; font-weight:700; color:#fff; background:#ea580c; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(185px,1fr)); gap:14px; margin-bottom:20px; }
+  .kpi { background:var(--card); border:1px solid var(--bd); border-radius:10px; padding:14px; }
+  .kpi .lbl { color:var(--mut); font-size:11px; text-transform:uppercase; letter-spacing:.04em; }
+  .kpi .val { font-size:24px; font-weight:700; margin-top:4px; }
+  .card { background:var(--card); border:1px solid var(--bd); border-radius:10px; padding:16px; margin-bottom:18px; overflow-x:auto; }
+  .warn-box { border-color:#ca8a04; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:9px 10px; border-bottom:1px solid var(--bd); vertical-align:top; }
+  th { color:var(--mut); font-weight:600; font-size:11px; text-transform:uppercase; }
+  code { background:#1e293b; padding:2px 5px; border-radius:4px; font-size:12px; }
+  .badge { display:inline-block; padding:2px 8px; border-radius:6px; color:#fff; font-size:11px; font-weight:700; }
+  .muted { color:var(--mut); font-size:12px; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+  .chip { display:inline-block; padding:3px 9px; border-radius:999px; font:11px monospace; border:1px solid var(--bd); }
+  .chip-os { background:#1e293b; border-color:#38bdf8; color:#bae6fd; }
+  .chip-mitre { background:#1e293b; border-color:#f59e0b; color:#fde68a; }
+  .chip-ioc { background:#450a0a; border-color:#ef4444; color:#fecaca; }
+  footer { color:var(--mut); font-size:12px; margin-top:20px; border-top:1px solid var(--bd); padding-top:12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>aegis-open v1.2.0 — Enterprise Fleet Cyber Resilience Dossier</h1>
+      <div class="meta">
+        Organization: <strong>Aegis 3-OS Live Lab Fleet (Sanitized Demo)</strong> &middot;
+        Fleet Run ID: <code>fleet-a1166903c2</code> &middot;
+        UTC: <code>2027-01-02T01:52:46.630133+00:00</code> &middot;
+        Reports Ingested: <code>8</code>
+      </div>
+      <div class="chips"><span class='chip chip-os'>LINUX: 1</span> <span class='chip chip-os'>MACOS: 1</span> <span class='chip chip-os'>WINDOWS: 1</span></div>
+    </div>
+    <div><span class="pill">FLEET RISK: HIGH</span></div>
+  </header>
+
+  <section class="grid">
+    <div class="kpi"><div class="lbl">Avg Fleet Resilience</div><div class="val">80 / 100</div></div>
+    <div class="kpi"><div class="lbl">Monitored Hosts</div><div class="val">3</div></div>
+    <div class="kpi"><div class="lbl">Critical / High Findings</div><div class="val">0 / 4</div></div>
+    <div class="kpi"><div class="lbl">MITRE Techniques</div><div class="val">3</div></div>
+    <div class="kpi"><div class="lbl">External IoCs</div><div class="val">0</div></div>
+  </section>
+
+  <section class="card">
+    <h2>Multi-OS Fleet Cyber Resilience Posture (Windows / Linux / macOS)</h2>
+    <svg viewBox="0 0 920 176" width="100%" xmlns="http://www.w3.org/2000/svg" style="background:#0f172a;border-radius:10px;border:1px solid #1e293b;">
+<text x="20" y="24" fill="#94a3b8" font-size="11" font-family="monospace">MONITORED HOST (OS)</text>
+<text x="290" y="24" fill="#94a3b8" font-size="11" font-family="monospace">CYBER RESILIENCE SCORE (0-100)</text>
+<text x="808" y="24" fill="#94a3b8" font-size="11" font-family="monospace">RISK</text>
+<line x1="690" y1="30" x2="690" y2="162" stroke="#38bdf8" stroke-width="1" stroke-dasharray="4 4" stroke-opacity="0.5"/>
+<text x="666" y="172" fill="#38bdf8" font-size="10" font-family="monospace">80% target</text>
+<text x="20" y="55" fill="#e2e8f0" font-size="12" font-family="monospace">WORKSTATION-MAC-01 (macos)</text>
+<rect x="290" y="41" width="500" height="20" rx="5" fill="#1e293b"/>
+<rect x="290" y="41" width="340" height="20" rx="5" fill="#ea580c"/>
+<text x="638" y="55" fill="#f8fafc" font-size="12" font-family="monospace" font-weight="bold">68/100</text>
+<text x="808" y="55" fill="#ea580c" font-size="11" font-family="monospace" font-weight="bold">HIGH</text>
+<text x="20" y="93" fill="#e2e8f0" font-size="12" font-family="monospace">UBUNTU-NDR-SENSOR-01 (linux)</text>
+<rect x="290" y="79" width="500" height="20" rx="5" fill="#1e293b"/>
+<rect x="290" y="79" width="395" height="20" rx="5" fill="#ca8a04"/>
+<text x="693" y="93" fill="#f8fafc" font-size="12" font-family="monospace" font-weight="bold">79/100</text>
+<text x="808" y="93" fill="#ca8a04" font-size="11" font-family="monospace" font-weight="bold">MODERATE</text>
+<text x="20" y="131" fill="#e2e8f0" font-size="12" font-family="monospace">WIN11-FINANCE-01 (windows)</text>
+<rect x="290" y="117" width="500" height="20" rx="5" fill="#1e293b"/>
+<rect x="290" y="117" width="460" height="20" rx="5" fill="#ca8a04"/>
+<text x="758" y="131" fill="#f8fafc" font-size="12" font-family="monospace" font-weight="bold">92/100</text>
+<text x="808" y="131" fill="#ca8a04" font-size="11" font-family="monospace" font-weight="bold">MODERATE</text>
+</svg>
+  </section>
+
+  <section class="card">
+    <h2>Host Inventory &amp; Per-Endpoint Risk Matrix</h2>
+    <table>
+      <thead><tr><th>Host</th><th>OS</th><th>Risk</th><th>Resilience</th><th>Hardening</th><th>C / H / M</th><th>Pillars</th><th>Top Issues</th></tr></thead>
+      <tbody><tr><td><strong>WORKSTATION-MAC-01</strong></td><td><code>macos</code></td><td><span class='badge' style='background:#ea580c'>HIGH</span></td><td><strong>68/100</strong></td><td>68/100</td><td>0 / 2 / 1</td><td><code>audit, hunt, triage</code></td><td class='muted'>[MAC-FV-01] macOS FileVault Disk Encryption; [SW-EOL-01] Offline Vulnerable / Outdated Software Baseline; [MAC-SSH-01] macOS Remote Login (SSH) Exposure</td></tr><tr><td><strong>UBUNTU-NDR-SENSOR-01</strong></td><td><code>linux</code></td><td><span class='badge' style='background:#ca8a04'>MODERATE</span></td><td><strong>79/100</strong></td><td>79/100</td><td>0 / 1 / 2</td><td><code>audit, hunt, triage</code></td><td class='muted'>[LNX-FW-01] Linux Host Firewall Active (ufw/firewalld/nftables); [LNX-SSH-02] SSH Key-Only / FIDO2 Passkey Authentication; [LNX-NET-01] Exposed Wildcard Network Listeners (0.0.0.0)</td></tr><tr><td><strong>WIN11-FINANCE-01</strong></td><td><code>windows</code></td><td><span class='badge' style='background:#ca8a04'>MODERATE</span></td><td><strong>92/100</strong></td><td>92/100</td><td>0 / 1 / 1</td><td><code>audit, triage</code></td><td class='muted'>[WIN-ENC-01] System Drive Encryption (BitLocker); [WIN-NET-01] Exposed Windows Wildcard TCP Listeners (0.0.0.0)</td></tr></tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>Consolidated ISO/IEC 27001:2022 &amp; NIS2 Art. 21(2) Fleet Readiness</h2>
+    <table>
+      <thead><tr><th>ISO 27001</th><th>NIS2</th><th>Control Domain</th><th>Status</th><th>Fleet Evidence</th></tr></thead>
+      <tbody><tr><td><code>A.8.7</code></td><td><code>Art. 21(2)(a)</code></td><td><strong>Malware Defense, Persistence, DFIR Triage &amp; Memory</strong></td><td><span class='badge' style='background:#166534'>ALIGNED</span></td><td>8 pass / 0 gap(s)</td></tr><tr><td><code>A.8.8</code></td><td><code>Art. 21(2)(e)</code></td><td><strong>Vulnerability Management &amp; Software Patching</strong></td><td><span class='badge' style='background:#854d0e'>PARTIAL</span></td><td>2 pass / 1 gap(s)</td></tr><tr><td><code>A.8.9</code></td><td><code>Art. 21(2)(a)</code></td><td><strong>Secure-by-Default Configuration &amp; Access Hardening</strong></td><td><span class='badge' style='background:#854d0e'>PARTIAL</span></td><td>5 pass / 2 gap(s)</td></tr><tr><td><code>A.8.15</code></td><td><code>Art. 21(2)(b)</code></td><td><strong>Telemetry, Audit Logging &amp; Behavioral Detection (NDR)</strong></td><td><span class='badge' style='background:#166534'>ALIGNED</span></td><td>2 pass / 0 gap(s)</td></tr><tr><td><code>A.8.20</code></td><td><code>Art. 21(2)(a)</code></td><td><strong>Network Security, Host Firewalls &amp; Exposure Control</strong></td><td><span class='badge' style='background:#854d0e'>PARTIAL</span></td><td>3 pass / 3 gap(s)</td></tr><tr><td><code>A.8.24</code></td><td><code>Art. 21(2)(h)</code></td><td><strong>Disk Encryption &amp; Cryptographic Integrity (FIM)</strong></td><td><span class='badge' style='background:#991b1b'>AT_RISK</span></td><td>0 pass / 2 gap(s)</td></tr></tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>Prioritized Fleet Remediation Roadmap (Deduplicated Across Hosts)</h2>
+    <table>
+      <thead><tr><th>Horizon</th><th>Priority</th><th>Rule</th><th>Issue &amp; Affected Hosts</th><th>Dry-Run Remediation</th><th>Mapping</th></tr></thead>
+      <tbody><tr><td><code>SHORT-TERM (30d)</code></td><td><span class='badge' style='background:#ea580c'>HIGH</span></td><td><code>LNX-FW-01</code></td><td><strong>Linux Host Firewall Active (ufw/firewalld/nftables)</strong><div class='muted'>Hosts (1): UBUNTU-NDR-SENSOR-01</div></td><td>sudo ufw default deny incoming &amp;&amp; sudo ufw allow ssh &amp;&amp; sudo ufw enable</td><td><code>CIS 4.4 | A.8.20 | Art. 21(2)(a) | T1046</code></td></tr><tr><td><code>SHORT-TERM (30d)</code></td><td><span class='badge' style='background:#ea580c'>HIGH</span></td><td><code>MAC-FV-01</code></td><td><strong>macOS FileVault Disk Encryption</strong><div class='muted'>Hosts (1): WORKSTATION-MAC-01</div></td><td>sudo fdesetup enable</td><td><code>CIS 3.6 | A.8.24 | Art. 21(2)(h)</code></td></tr><tr><td><code>SHORT-TERM (30d)</code></td><td><span class='badge' style='background:#ea580c'>HIGH</span></td><td><code>SW-EOL-01</code></td><td><strong>Offline Vulnerable / Outdated Software Baseline</strong><div class='muted'>Hosts (1): WORKSTATION-MAC-01</div></td><td>Upgrade Python 3.9.6 to Python 3.12+ in staging.</td><td><code>CIS 7.1 | A.8.8 | Art. 21(2)(e)</code></td></tr><tr><td><code>SHORT-TERM (30d)</code></td><td><span class='badge' style='background:#ea580c'>HIGH</span></td><td><code>WIN-ENC-01</code></td><td><strong>System Drive Encryption (BitLocker)</strong><div class='muted'>Hosts (1): WIN11-FINANCE-01</div></td><td>Enable-BitLocker -MountPoint &#x27;C:&#x27; -TpmProtector -UsedSpaceOnly</td><td><code>CIS 3.6 | A.8.24 | Art. 21(2)(h)</code></td></tr><tr><td><code>MEDIUM-TERM (90d)</code></td><td><span class='badge' style='background:#64748b'>MEDIUM</span></td><td><code>LNX-NET-01</code></td><td><strong>Exposed Wildcard Network Listeners (0.0.0.0)</strong><div class='muted'>Hosts (1): UBUNTU-NDR-SENSOR-01</div></td><td>Bind internal services to 127.0.0.1 or management VLAN.</td><td><code>CIS 4.8 | A.8.20 | Art. 21(2)(a) | T1046</code></td></tr><tr><td><code>MEDIUM-TERM (90d)</code></td><td><span class='badge' style='background:#64748b'>MEDIUM</span></td><td><code>LNX-SSH-02</code></td><td><strong>SSH Key-Only / FIDO2 Passkey Authentication</strong><div class='muted'>Hosts (1): UBUNTU-NDR-SENSOR-01</div></td><td>Enforce FIDO2 SSH keys (ed25519-sk) and set PasswordAuthentication no.</td><td><code>CIS 6.3 | A.8.5 | Art. 21(2)(j) | T1110</code></td></tr><tr><td><code>MEDIUM-TERM (90d)</code></td><td><span class='badge' style='background:#64748b'>MEDIUM</span></td><td><code>MAC-SSH-01</code></td><td><strong>macOS Remote Login (SSH) Exposure</strong><div class='muted'>Hosts (1): WORKSTATION-MAC-01</div></td><td>Disable Remote Login or enforce FIDO2/Passkey SSH keys (ed25519-sk).</td><td><code>CIS 4.8 | A.8.9 | Art. 21(2)(i) | T1021.004</code></td></tr><tr><td><code>MEDIUM-TERM (90d)</code></td><td><span class='badge' style='background:#64748b'>MEDIUM</span></td><td><code>WIN-NET-01</code></td><td><strong>Exposed Windows Wildcard TCP Listeners (0.0.0.0)</strong><div class='muted'>Hosts (1): WIN11-FINANCE-01</div></td><td>Restrict inbound access via Windows Firewall or bind internal services to 127.0.0.1.</td><td><code>CIS 4.8 | A.8.20 | Art. 21(2)(a) | T1046</code></td></tr></tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>Aggregated MITRE ATT&amp;CK Coverage &amp; External IoCs (Human-in-the-Loop Required)</h2>
+    <div class='chips'><span class='chip chip-mitre'>MITRE: T1021.004</span><span class='chip chip-mitre'>MITRE: T1046</span><span class='chip chip-mitre'>MITRE: T1110</span></div>
+  </section>
+
+  <section class='card warn-box'><h2>Fleet Blind Spots &amp; Unprivileged Checks (Transparency Disclosure)</h2><ul><li><code>[UBUNTU-NDR-SENSOR-01 | AUDIT:LNX-AUD-01] Unable to query auditd service state.</code></li><li><code>[WORKSTATION-MAC-01 | HUNT] MEM-MAC-RWX: macOS SIP/task_for_pid restricts user-space process memory inspection without root/entitlements.</code></li></ul></section>
+
+  <footer>
+    100% offline, zero-external-JS Executive Fleet Dossier generated by <code>aegis-open v1.2.0</code>.
+    Empirical technical aggregation across endpoints; does not by itself certify ISO/IEC 27001, NIS2, or GDPR compliance.
+  </footer>
+</div>
+</body>
+</html>
