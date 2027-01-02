@@ -557,8 +557,8 @@ def _render_fleet_posture_svg(report: FleetReport) -> str:
         "LOW": "#16a34a",
     }
     parts = [
-        f'<svg viewBox="0 0 920 {svg_h}" width="100%" xmlns="http://www.w3.org/2000/svg" '
-        'style="background:#0f172a;border-radius:10px;border:1px solid #1e293b;">',
+        (f'<svg viewBox="0 0 920 {svg_h}" width="100%" xmlns="http://www.w3.org/2000/svg" '
+        'style="background:#0f172a;border-radius:10px;border:1px solid #1e293b;">'),
         '<text x="20" y="24" fill="#94a3b8" font-size="11" font-family="monospace">MONITORED HOST (OS)</text>',
         f'<text x="{bar_x}" y="24" fill="#94a3b8" font-size="11" font-family="monospace">CYBER RESILIENCE SCORE (0-100)</text>',
         f'<text x="{bar_x + bar_max_w + 18}" y="24" fill="#94a3b8" font-size="11" font-family="monospace">RISK</text>',
