@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import shutil
+import subprocess
 import sys
 import time
 from datetime import datetime, timezone
@@ -14,6 +17,11 @@ from .ai_guard import (
     render_ai_guard_markdown,
     render_ai_guard_terminal,
     run_ai_guard,
+)
+from .allowlist import (
+    UserAllowlistStore,
+    discover_local_safe_ips,
+    render_allowlist_terminal,
 )
 from .code_audit import (
     render_code_audit_markdown,
@@ -49,6 +57,16 @@ from .grc_report import (
     render_dossier_terminal,
 )
 from .hardening import render_hardening_script, render_hardening_terminal
+from .ips_engine import (
+    build_ips_plan,
+    generate_monitor_setup,
+    record_ips_audit,
+    render_ips_rollback_script,
+    render_ips_script,
+    render_ips_terminal,
+    render_suricata_drop_rules,
+)
+from .live_ids import collect_live_host_events
 from .models import AuditReport
 from .navigator import build_navigator_layer, build_navigator_layer_from_dicts
 from .ndr_baseline import NDRBaselineStore
@@ -349,7 +367,10 @@ def _run_ndr_cycle(
     store: NDRBaselineStore | None,
     use_incremental: bool,
 ) -> NDRReport:
-    if use_incremental:
+    if getattr(args, "live", False):
+        events, sources = collect_live_host_events()
+        skipped = 0
+    elif use_incremental:
         if store is None:
             raise RuntimeError("Incremental mode requires a SQLite baseline store.")
         offsets: dict[str, tuple[str, int]] = {}
@@ -366,6 +387,7 @@ def _run_ndr_cycle(
     else:
         events, sources, skipped = load_events_from_files(input_paths, forced_source=args.source)
 
+    ioc_feeds = [Path(p) for p in (getattr(args, "ioc_feed", None) or [])]
     report = analyze_ndr_events(
         events,
         sources,
@@ -373,6 +395,8 @@ def _run_ndr_cycle(
         store=store,
         learn=args.learn,
         protected_domains=getattr(args, "protected_domains", None),
+        ioc_feed_paths=ioc_feeds or None,
+        profile=getattr(args, "profile", "server"),
     )
 
     if args.out_json:
@@ -403,13 +427,17 @@ def _run_ndr_cycle(
 
 
 def _cmd_ndr(args: argparse.Namespace) -> int:
-    input_paths = [Path(p) for p in args.input]
+    is_live = bool(getattr(args, "live", False))
+    input_paths = [Path(p) for p in (args.input or [])]
+    if not is_live and not input_paths:
+        sys.stderr.write("[ERROR] Provide --input <log files> or --live for zero-Suricata host IDS mode.\n")
+        return 1
     for p in input_paths:
         if not p.is_file():
             sys.stderr.write(f"[ERROR] Input file not found: {p}\n")
             return 1
 
-    use_incremental = bool(args.incremental or args.watch)
+    use_incremental = bool((args.incremental or args.watch) and not is_live)
     store = None if args.no_save else NDRBaselineStore(Path(args.db) if args.db else None)
     if (args.learn or use_incremental) and store is None:
         sys.stderr.write("[ERROR] --learn, --incremental, and --watch cannot be combined with --no-save.\n")
@@ -696,9 +724,129 @@ def _cmd_sentinel(args: argparse.Namespace) -> int:
     return 0
 
 
+def _open_local_file_in_browser(path: Path) -> bool:
+    """Open a local HTML dossier in the OS default browser without network/webbrowser imports."""
+    resolved = str(path.resolve())
+    try:
+        if sys.platform.startswith("win") and hasattr(os, "startfile"):
+            os.startfile(resolved)  # nosec B606
+            return True
+        if sys.platform == "darwin":
+            opener = shutil.which("open")
+            if opener:
+                subprocess.Popen([opener, resolved])  # nosec B603
+                return True
+        else:
+            opener = shutil.which("xdg-open")
+            if opener:
+                subprocess.Popen([opener, resolved])  # nosec B603
+                return True
+    except OSError:
+        return False
+    return False
+
+
+def _maybe_open_html(html_path: Path, *, open_now: bool = False, no_open: bool = False) -> None:
+    if no_open:
+        return
+    should_open = open_now
+    if not should_open and sys.stdin.isatty() and sys.stdout.isatty():
+        try:
+            ans = input(f"\nOpen HTML dossier in default browser now? ({html_path}) [y/N]: ").strip().lower()
+            should_open = ans in {"y", "yes", "s", "sim"}
+        except (EOFError, KeyboardInterrupt):
+            should_open = False
+    if should_open:
+        if _open_local_file_in_browser(html_path):
+            sys.stdout.write(f"[OPENED] {html_path.resolve()}\n")
+        else:
+            sys.stdout.write(f"[INFO] Open manually in your browser: {html_path.resolve()}\n")
+
+
+def _cmd_allowlist(args: argparse.Namespace) -> int:
+    store = UserAllowlistStore(Path(args.file) if args.file else None)
+    try:
+        if args.allowlist_action == "add":
+            data = store.add(ip=args.ip, domain=args.domain, path_str=args.path)
+        elif args.allowlist_action == "remove":
+            data = store.remove(ip=args.ip, domain=args.domain, path_str=args.path)
+        else:
+            data = store.load()
+    except ValueError as exc:
+        sys.stderr.write(f"[ERROR] Invalid allowlist value: {exc}\n")
+        return 1
+    auto_safe = discover_local_safe_ips()
+    sys.stdout.write(render_allowlist_terminal(data, auto_safe, store.path))
+    return 0
+
+
+def _cmd_ips(args: argparse.Namespace) -> int:
+    try:
+        ndr_d = _load_optional_json(args.ndr_json, "ndr")
+    except ValueError as exc:
+        sys.stderr.write(f"[ERROR] {exc}\n")
+        return 1
+    if ndr_d is None:
+        sys.stderr.write("[ERROR] Provide --ndr-json <ndr_report.json>.\n")
+        return 1
+
+    plan = build_ips_plan(
+        ndr_d,
+        target=args.target,
+        min_risk_score=int(args.min_risk),
+        ttl_minutes=int(args.ttl),
+        allow_lan=bool(args.allow_lan_containment),
+        extra_allowlist=args.allowlist or [],
+    )
+    if not args.no_save:
+        record_ips_audit(plan, Path(args.db) if args.db else None)
+
+    if args.out_script:
+        out_s = Path(args.out_script)
+        out_s.parent.mkdir(parents=True, exist_ok=True)
+        with open(out_s, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(render_ips_script(plan))
+    if args.out_rollback:
+        out_r = Path(args.out_rollback)
+        out_r.parent.mkdir(parents=True, exist_ok=True)
+        with open(out_r, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(render_ips_rollback_script(plan))
+    if args.out_suricata:
+        out_su = Path(args.out_suricata)
+        out_su.parent.mkdir(parents=True, exist_ok=True)
+        with open(out_su, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(render_suricata_drop_rules(plan))
+    if args.out_json:
+        out_j = Path(args.out_json)
+        out_j.parent.mkdir(parents=True, exist_ok=True)
+        out_j.write_text(json.dumps(plan.to_dict(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    sys.stdout.write(render_ips_terminal(plan))
+    return 0
+
+
+def _cmd_monitor_setup(args: argparse.Namespace) -> int:
+    res = generate_monitor_setup(
+        os_family=args.os,
+        watch_path=args.watch_path,
+        profile=args.profile,
+        interval_seconds=int(args.interval),
+    )
+    if args.out_script:
+        out_s = Path(args.out_script)
+        out_s.parent.mkdir(parents=True, exist_ok=True)
+        with open(out_s, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(res["script"])
+        sys.stdout.write(f"[WRITTEN] 24/7 dry-run monitor setup script ({res['os_family']}) -> {out_s.resolve()}\n")
+    else:
+        sys.stdout.write(res["script"])
+    return 0
+
+
 def _cmd_fleet_report(args: argparse.Namespace) -> int:
     inputs = [Path(p) for p in args.inputs]
     report = build_fleet_report(inputs, organization=args.org)
+    out_h: Path | None = None
     if args.out_html:
         out_h = Path(args.out_html)
         out_h.parent.mkdir(parents=True, exist_ok=True)
@@ -708,6 +856,8 @@ def _cmd_fleet_report(args: argparse.Namespace) -> int:
         out_j.parent.mkdir(parents=True, exist_ok=True)
         out_j.write_text(json.dumps(report.to_dict(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     sys.stdout.write(render_fleet_terminal(report))
+    if out_h is not None:
+        _maybe_open_html(out_h, open_now=bool(args.open), no_open=bool(args.no_open))
     if args.fail_on_critical and report.overall_risk == "CRITICAL":
         return 2
     return 0
@@ -743,6 +893,7 @@ def _cmd_report(args: argparse.Namespace) -> int:
         triage_dict=triage_d,
     )
 
+    out_h: Path | None = None
     if args.out_html:
         out_h = Path(args.out_html)
         out_h.parent.mkdir(parents=True, exist_ok=True)
@@ -783,6 +934,8 @@ def _cmd_report(args: argparse.Namespace) -> int:
         out_n.write_text(json.dumps(layer, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     sys.stdout.write(render_dossier_terminal(dossier))
+    if out_h is not None:
+        _maybe_open_html(out_h, open_now=bool(args.open), no_open=bool(args.no_open))
     if args.fail_on_critical and dossier.risk_level == "CRITICAL":
         return 2
     return 0
@@ -894,9 +1047,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_rbvm.add_argument("--fail-on-p0", action="store_true", help="Exit with code 2 if any P0 (KEV / urgent) vulnerability is found.")
     p_rbvm.set_defaults(func=_cmd_rbvm)
 
-    p_ndr = sub.add_parser("ndr", help="Run lightweight behavioral NDR & cross-source correlation (Suricata/Wazuh/DLP).")
-    p_ndr.add_argument("--input", nargs="+", required=True, help="One or more JSON/NDJSON log files (eve.json, alerts.json, dlp_events.json).")
+    p_ndr = sub.add_parser("ndr", help="Run lightweight behavioral IDS/NDR (Suricata/Wazuh/DLP or zero-Suricata --live host mode).")
+    p_ndr.add_argument("--input", nargs="*", default=None, help="One or more JSON/NDJSON log files (eve.json, alerts.json, dlp_events.json).")
+    p_ndr.add_argument("--live", action="store_true", help="Zero-Suricata live host IDS mode (read-only OS sockets + auth failure logs).")
     p_ndr.add_argument("--source", choices=["auto", "suricata", "wazuh", "dlp"], default="auto", help="Force parser type or auto-detect.")
+    p_ndr.add_argument("--profile", choices=["personal", "server"], default="server", help="Alert profile: 'personal' (low-noise citizen defaults) or 'server' (full SOC visibility).")
+    p_ndr.add_argument("--ioc-feed", nargs="*", default=None, help="Optional offline Threat-Intel IoC files (.txt or .json) for NDR-INTEL-01 matching.")
     p_ndr.add_argument("--learn", action="store_true", help="Learn normal host baseline into SQLite without alerting.")
     p_ndr.add_argument("--incremental", action="store_true", help="Read only newly appended bytes using SQLite offset bookmarks (logrotate-safe).")
     p_ndr.add_argument("--watch", action="store_true", help="Run continuously in 24/7 incremental watch mode (implies --incremental).")
@@ -972,6 +1128,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_rep.add_argument("--ndr-json", default=None, help="Optional saved NDR JSON report.")
     p_rep.add_argument("--triage-json", default=None, help="Optional saved DFIR triage JSON report (6th pillar).")
     p_rep.add_argument("--out-html", default=None, help="Write self-contained offline HTML executive dossier (zero external JS).")
+    p_rep.add_argument("--open", action="store_true", help="Automatically open generated HTML dossier in default browser.")
+    p_rep.add_argument("--no-open", action="store_true", help="Never prompt to open generated HTML dossier (CI/automation friendly).")
     p_rep.add_argument("--out-md", default=None, help="Write Markdown executive dossier.")
     p_rep.add_argument("--out-json", default=None, help="Write structured GRC dossier JSON.")
     p_rep.add_argument("--out-sarif", default=None, help="Write consolidated OASIS SARIF 2.1.0 JSON across all pillars.")
@@ -1062,9 +1220,56 @@ def build_parser() -> argparse.ArgumentParser:
     p_fleet.add_argument("--inputs", nargs="+", required=True, help="Directories or JSON report files from multiple hosts.")
     p_fleet.add_argument("--org", default="Enterprise Fleet", help="Organization name for the executive fleet dossier.")
     p_fleet.add_argument("--out-html", default=None, help="Write self-contained offline Fleet HTML Dossier.")
+    p_fleet.add_argument("--open", action="store_true", help="Automatically open generated Fleet HTML dossier in default browser.")
+    p_fleet.add_argument("--no-open", action="store_true", help="Never prompt to open generated Fleet HTML dossier (CI/automation friendly).")
     p_fleet.add_argument("--out-json", default=None, help="Write consolidated Fleet JSON report.")
     p_fleet.add_argument("--fail-on-critical", action="store_true", help="Exit with code 2 if overall fleet risk is CRITICAL.")
     p_fleet.set_defaults(func=_cmd_fleet_report)
+
+    p_al = sub.add_parser(
+        "allowlist",
+        help="Inspect Zero-Config Auto-Allowlist (gateway, DNS, SSH) and manage trusted user IPs/domains/paths.",
+    )
+    al_sub = p_al.add_subparsers(dest="allowlist_action", required=True)
+    p_al_show = al_sub.add_parser("show", help="Show auto-protected infrastructure IPs and user exclusions.")
+    p_al_show.add_argument("--file", default=None, help="Custom allowlist JSON file path.")
+    p_al_show.set_defaults(func=_cmd_allowlist)
+    for act in ("add", "remove"):
+        p_al_act = al_sub.add_parser(act, help=f"{act.title()} a trusted IP/CIDR, domain, or FIM path exclusion.")
+        p_al_act.add_argument("--ip", default=None, help="Trusted IP or CIDR (e.g., 203.0.113.10 or 10.0.0.0/24).")
+        p_al_act.add_argument("--domain", default=None, help="Trusted domain (e.g., internal.example.org).")
+        p_al_act.add_argument("--path", default=None, help="Trusted directory/file excluded from FIM.")
+        p_al_act.add_argument("--file", default=None, help="Custom allowlist JSON file path.")
+        p_al_act.set_defaults(func=_cmd_allowlist)
+
+    p_ips = sub.add_parser(
+        "ips",
+        help="Guarded IPS containment planner (fail2ban-style dry-run + rollback + Suricata drop.rules with Auto-Allowlist).",
+    )
+    p_ips.add_argument("--ndr-json", required=True, help="Saved NDR JSON report to evaluate for high-confidence containment.")
+    p_ips.add_argument("--target", choices=["auto", "windows", "linux-nft", "linux-ufw", "macos-pf", "suricata"], default="auto", help="Firewall/IPS output format.")
+    p_ips.add_argument("--min-risk", type=int, default=80, help="Minimum alert risk score required before proposing block (default: 80).")
+    p_ips.add_argument("--ttl", type=int, default=60, help="Suggested block timeout in minutes for nftables/fail2ban-style expiry (default: 60).")
+    p_ips.add_argument("--allow-lan-containment", action="store_true", help="Permit proposing blocks for RFC1918 LAN IPs (off by default).")
+    p_ips.add_argument("--allowlist", nargs="*", default=None, help="Additional trusted IPs/CIDRs that must never be blocked.")
+    p_ips.add_argument("--out-script", default=None, help="Write dry-run firewall containment script.")
+    p_ips.add_argument("--out-rollback", default=None, help="Write immediate 1-step rollback ('panic undo') script.")
+    p_ips.add_argument("--out-suricata", default=None, help="Write Suricata IPS drop rules (aegis_drop.rules).")
+    p_ips.add_argument("--out-json", default=None, help="Write structured IPS plan JSON.")
+    p_ips.add_argument("--db", default=None, help="Custom SQLite database path for IPS audit trail.")
+    p_ips.add_argument("--no-save", action="store_true", help="Do not record IPS plan in SQLite audit log.")
+    p_ips.set_defaults(func=_cmd_ips)
+
+    p_mon = sub.add_parser(
+        "monitor-setup",
+        help="Generate ready-to-review 24/7 continuous monitoring setup (Windows Task Scheduler / macOS launchd / Linux systemd).",
+    )
+    p_mon.add_argument("--os", choices=["auto", "windows", "linux", "macos"], default="auto", help="Target OS (default: auto).")
+    p_mon.add_argument("--watch-path", default=None, help="Directory to protect with FIM 2.0 + canaries.")
+    p_mon.add_argument("--profile", choices=["personal", "server"], default="personal", help="Monitoring profile (default: personal).")
+    p_mon.add_argument("--interval", type=int, default=300, help="Sentinel sweep interval in seconds (default: 300).")
+    p_mon.add_argument("--out-script", default=None, help="Write dry-run setup script to file instead of stdout.")
+    p_mon.set_defaults(func=_cmd_monitor_setup)
 
     p_hist = sub.add_parser("history", help="List previous audit runs from local SQLite store.")
     p_hist.add_argument("--db", default=None, help="Custom SQLite database path.")

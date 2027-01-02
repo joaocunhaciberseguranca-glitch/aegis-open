@@ -1,3 +1,3 @@
 """aegis-open: Lightweight, offline-first Secure-by-Default auditor, RBVM, FIM, hunter, NDR, GRC & defensive MCP."""
 
-__version__ = "1.2.1"
+__version__ = "1.3.0"

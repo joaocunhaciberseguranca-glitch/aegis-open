@@ -167,6 +167,14 @@ def _collect_windows_checks() -> dict[str, Any]:
     )
     checks["cmdline_process_auditing"] = cmd_aud == 1
 
+    # Managed Browser Password Manager Policy (Chrome/Edge — read-only HKLM policy, never reads user cookies/passwords)
+    chrome_pm = _read_win_reg_dword(r"SOFTWARE\Policies\Google\Chrome", "PasswordManagerEnabled")
+    edge_pm = _read_win_reg_dword(r"SOFTWARE\Policies\Microsoft\Edge", "PasswordManagerEnabled")
+    if chrome_pm is not None or edge_pm is not None:
+        checks["browser_password_manager_disabled"] = (chrome_pm == 0 if chrome_pm is not None else True) and (
+            edge_pm == 0 if edge_pm is not None else True
+        )
+
     # Sysmon service installed (Sysmon64 or Sysmon)
     sysmon64 = _read_win_reg_dword(r"SYSTEM\CurrentControlSet\Services\Sysmon64", "Start")
     sysmon32 = _read_win_reg_dword(r"SYSTEM\CurrentControlSet\Services\Sysmon", "Start")
@@ -321,9 +329,11 @@ def _collect_linux_checks() -> dict[str, Any]:
         "wildcard_listeners": None,
         "kernel_aslr_full": None,
         "kernel_rp_filter_enabled": None,
+        "kernel_tcp_syncookies": None,
         "unattended_upgrades_enabled": None,
         "auditd_active": None,
         "selinux_enforcing": None,
+        "browser_password_manager_disabled": None,
     }
 
     sshd = Path("/etc/ssh/sshd_config")
@@ -373,6 +383,25 @@ def _collect_linux_checks() -> dict[str, Any]:
             checks["kernel_rp_filter_enabled"] = rp_p.read_text(encoding="utf-8").strip() in {"1", "2"}
         except OSError:
             pass
+
+    syn_p = Path("/proc/sys/net/ipv4/tcp_syncookies")
+    if syn_p.is_file():
+        try:
+            checks["kernel_tcp_syncookies"] = syn_p.read_text(encoding="utf-8").strip() == "1"
+        except OSError:
+            pass
+
+    # Managed Chrome/Chromium policy check (read-only policy JSON, never touches user profiles)
+    for pol_dir in (Path("/etc/opt/chrome/policies/managed"), Path("/etc/chromium/policies/managed")):
+        if pol_dir.is_dir():
+            for jf in sorted(pol_dir.glob("*.json"))[:10]:
+                try:
+                    pdata = json.loads(jf.read_text(encoding="utf-8", errors="ignore"))
+                    if isinstance(pdata, dict) and "PasswordManagerEnabled" in pdata:
+                        checks["browser_password_manager_disabled"] = pdata["PasswordManagerEnabled"] is False
+                        break
+                except (OSError, json.JSONDecodeError):
+                    continue
 
     auto_upd = Path("/etc/apt/apt.conf.d/20auto-upgrades")
     if auto_upd.is_file():
@@ -489,6 +518,9 @@ def _collect_macos_checks() -> dict[str, Any]:
     lock = _safe_run(["defaults", "read", "com.apple.screensaver", "askForPassword"])
     if lock:
         checks["screen_lock_enabled"] = lock.strip() == "1"
+    brw_pm = _safe_run(["defaults", "read", "com.google.Chrome", "PasswordManagerEnabled"])
+    if brw_pm:
+        checks["browser_password_manager_disabled"] = brw_pm.strip().lower() in {"0", "false"}
     return checks
 
 

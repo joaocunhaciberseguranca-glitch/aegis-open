@@ -110,7 +110,7 @@ class TestV07CodeAuditAndDefensiveMCP(unittest.TestCase):
             }
             self.assertTrue(expected.issubset(rule_ids), f"Missing rules: {expected - rule_ids}")
             self.assertGreaterEqual(rep.files_by_category.get("python-ast", 0), 1)
-            self.assertEqual(rep.rules_evaluated, 30)
+            self.assertEqual(rep.rules_evaluated, 33)
             self.assertEqual(rep.max_severity, "critical")
             self.assertIn("White-Box Config", render_code_audit_terminal(rep))
             self.assertIn("Findings", render_code_audit_markdown(rep))

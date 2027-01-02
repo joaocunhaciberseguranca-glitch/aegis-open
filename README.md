@@ -2,7 +2,7 @@
   <img src="https://raw.githubusercontent.com/joaocunhaciberseguranca-glitch/aegis-open/main/docs/assets/aegis-logo.jpg" alt="Aegis Open-Source Cyber Defense Suite Emblem" width="128" style="border-radius: 18px;" />
 </p>
 
-# `aegis-open` — Lightweight, Offline-First Security Auditor, RBVM, Anti-Ransomware FIM 2.0, Memory Hunter, Behavioral NDR, DFIR Triage, Dwell-Time Sentinel, AI-Guard, Fleet GRC Dossier & Defensive MCP (`v1.2.1`)
+# `aegis-open` — Lightweight, Offline-First Security Auditor, RBVM, Anti-Ransomware FIM 2.0, Memory Hunter, Hybrid IDS/IPS, DFIR Triage, Dwell-Time Sentinel, AI-Guard, Fleet GRC Dossier & Defensive MCP (`v1.3.0`)
 
 [![PyPI version](https://img.shields.io/pypi/v/aegis-open.svg)](https://pypi.org/project/aegis-open/)
 [![Homebrew Tap](https://img.shields.io/badge/Homebrew-brew%20install-f59e0b.svg)](https://github.com/joaocunhaciberseguranca-glitch/homebrew-aegis)
@@ -47,24 +47,40 @@ export PATH="$HOME/Library/Python/3.9/bin:$PATH"
 aegis-open audit
 
 # Option E: Hardened non-root container (SLSA Sigstore attested)
-docker run --rm ghcr.io/joaocunhaciberseguranca-glitch/aegis-open:v1.2.1 --help
+docker run --rm ghcr.io/joaocunhaciberseguranca-glitch/aegis-open:v1.3.0 --help
 ```
 
-### New in `v1.2.0`–`v1.2.1`: Anti-Ransomware FIM 2.0, Dwell-Time Sentinel, AI-Guard, Fleet Dossier & Board Residual Risk Register
+### After Install: 24/7 Continuous Monitoring & Zero-Config Safety (Windows / Linux / macOS)
+
+`aegis-open` is designed for **both everyday users (zero manual IP/CIDR configuration)** and **SOC / enterprise servers**:
+- **Zero-Config Auto-Allowlist (`aegis-open allowlist show`):** automatically protects your router/gateway, OS DNS resolvers, public DNS (`1.1.1.1`/`8.8.8.8`), active SSH session, loopback, and everyday Office/browser temp files (`~$*`, `.tmp`, `.crdownload`). Add personal exclusions anytime with `aegis-open allowlist add --path ~/MyProjects` or `--ip 198.51.100.10`.
+- **10 MB Hard-Capped Alert Logs:** `fim watch --alert-log` and `sentinel --alert-log` automatically rotate at 5 MB (max 10 MB total on disk forever) and deduplicate repeated signals in SQLite (zero alert fatigue).
+- **One-Command 24/7 Background Service Generator (no git clone needed!):**
+  ```bash
+  # Generate ready-to-review Windows Task Scheduler / macOS launchd / Linux systemd setup
+  aegis-open monitor-setup --profile personal --interval 300 --out-script setup_24x7.sh
+  ```
+- **Interactive HTML Reports:** `aegis-open report --out-html dossier.html` and `fleet-report --out-html fleet.html` automatically offer `[y/N]` to open the offline report in your default browser (or pass `--open` / `--no-open` for automation).
+
+### New in `v1.3.0`: Hybrid IDS/IPS (`ndr --live` & `ips`), Auto-Allowlist, Web/Cookie Rules & Integrations
 ```bash
-# 1. Personal / Enterprise Continuous Anti-Ransomware FIM 2.0 (Magic-Byte Header Integrity + 4KB Entropy + Native Offline --notify)
-aegis-open fim init --name docs-guard --paths ~/Documents --create-canaries
-aegis-open fim watch --name docs-guard --interval 15 --notify --alert-log ~/.aegis_open/alerts.jsonl
+# 1. Zero-Suricata Live Host IDS (works out-of-the-box on Windows, Linux & macOS — 0 packet drivers)
+aegis-open ndr --live --profile personal --no-save
 
-# 2. Deterministic AI & MCP Security Supervisor (Shadow AI ports, MCP configs, leaked AI keys, Prompt Injection & agent log audit)
-aegis-open ai-guard --paths . --fail-on-finding
+# 2. Suricata Partnership + Offline Threat-Intel Feed (14 detectors: C2, Exfil, DDoS, Brute-Force, Lateral, Stealer, Typo, Crypto, Intel)
+aegis-open ndr --input /var/log/suricata/eve.json --protected-domains example.org --ioc-feed ./feodo_ips.txt --out-json ndr.json
 
-# 3. Continuous Dwell-Time Reducer (SQLite delta deduplication + automatic ISO/IEC 27037 forensic-bundle on NEW CRITICAL)
-aegis-open sentinel --fim-baseline docs-guard --ai-paths . --interval 300 --notify --auto-bundle ./forensic_auto
+# 3. Guarded IPS (fail2ban-style dry-run + mandatory rollback + Suricata drop.rules, Auto-Allowlist protected!)
+aegis-open ips --ndr-json ndr.json --target auto --ttl 60 --out-script ips_block.sh --out-rollback ips_rollback.sh --out-suricata aegis_drop.rules
 
-# 4. Enterprise Multi-Host Fleet Dossier (consolidates Windows + Linux + macOS JSON reports into 1 offline Executive HTML)
+# 4. Continuous Dwell-Time Sentinel (FIM 2.0 + Honeycreds + SSH/Admin deltas + AI-Guard + ISO 27037 auto-bundle)
+aegis-open sentinel --fim-baseline docs-guard --ai-paths . --interval 300 --notify --alert-log ~/.aegis_open/alerts.jsonl --auto-bundle ./forensic_auto
+
+# 5. Enterprise Multi-Host Fleet Dossier with Board Residual Risk Register + interactive [y/N] browser open
 aegis-open fleet-report --inputs ./host_reports/ --org "Enterprise SOC" --out-html fleet_dossier.html
 ```
+
+> **Integrations Guide:** See [docs/INTEGRATIONS.md](./docs/INTEGRATIONS.md) for copy-paste **OWASP DefectDojo (SARIF/SBOM)**, **Wazuh (`alerts.jsonl`)**, **Suricata IPS (`aegis_drop.rules`)**, and **`aegis-ioc-portal`** setup.
 
 ### 1. Secure-by-Default Auditor (`audit`, `harden`, `diff`, `history`)
 ```powershell

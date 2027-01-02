@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .allowlist import UserAllowlistStore, is_temp_or_excluded_path
 from .notifier import append_alert_jsonl, send_local_desktop_notification
 from .storage import _restrict_permissions, default_db_path
 
@@ -83,6 +84,11 @@ CANARY_TEMPLATES: dict[str, str] = {
     "00_aegis_canary_wallet_seed.txt": (
         "# AEGIS-OPEN DECEPTION CANARY — SYNTHETIC HONEYCRED (NOT A REAL CRYPTO WALLET)\n"
         + ("decoy_wallet_entry=alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu\n" * 18)
+    ),
+    "00_aegis_honeycred_aws_env.txt": (
+        "# AEGIS-OPEN HONEYCRED DECOY — SYNTHETIC PLACEHOLDER (NOT REAL CREDENTIALS)\n"
+        "# Planted to trigger CRITICAL (T1552/T1486) if an infostealer or ransomware tampers with .env-style files.\n"
+        + ("AEGIS_HONEYCRED_SERVICE=decoy-prod-vault  AEGIS_HONEYCRED_KEY=EXAMPLE_DECOY_NOT_A_REAL_SECRET_0000\n" * 18)
     ),
 }
 
@@ -203,16 +209,24 @@ def scan_paths(
     targets: list[Path],
     max_files: int = 10_000,
     max_file_bytes: int = DEFAULT_MAX_FILE_BYTES,
+    user_excluded_paths: list[str] | None = None,
 ) -> tuple[dict[str, FileRecord], int]:
-    """Recursively hash files under given file/directory targets."""
+    """Recursively hash files under given file/directory targets, skipping benign temp & allowlisted paths."""
     records: dict[str, FileRecord] = {}
     skipped = 0
+    ex_paths = (
+        user_excluded_paths
+        if user_excluded_paths is not None
+        else UserAllowlistStore().load().get("paths", [])
+    )
 
     for target in targets:
         if not target.exists():
             skipped += 1
             continue
         if target.is_file():
+            if is_temp_or_excluded_path(target, ex_paths):
+                continue
             rec = hash_file_sha256(target, max_bytes=max_file_bytes)
             if rec is not None:
                 records[rec.path] = rec
@@ -229,6 +243,8 @@ def scan_paths(
                 if len(records) >= max_files:
                     break
                 if not item.is_file():
+                    continue
+                if is_temp_or_excluded_path(item, ex_paths):
                     continue
                 rec = hash_file_sha256(item, max_bytes=max_file_bytes)
                 if rec is not None:

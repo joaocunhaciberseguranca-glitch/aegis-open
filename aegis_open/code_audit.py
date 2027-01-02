@@ -277,6 +277,48 @@ def _audit_nginx(rel: str, lines: list[str], findings: list[CodeAuditFinding]) -
                     owasp_or_cis="OWASP A05 | ISO A.8.20",
                 )
             )
+        if "limit_req_zone" not in low_text and "limit_req " not in low_text:
+            findings.append(
+                CodeAuditFinding(
+                    rule_id="CFG-NGX-05",
+                    severity="medium",
+                    category="nginx",
+                    file_path=rel,
+                    line=1,
+                    title="Missing L7 Anti-DDoS Rate Limiting in Nginx (limit_req_zone)",
+                    detail="Nginx server/http block has no limit_req_zone or limit_req directive.",
+                    remediation="Configure 'limit_req_zone $binary_remote_addr zone=req_limit:10m rate=10r/s;' and apply 'limit_req zone=req_limit burst=20 nodelay;'.",
+                    owasp_or_cis="OWASP API4 | CIS Nginx 5.2 | ISO A.8.20",
+                )
+            )
+        if "content-security-policy" not in low_text:
+            findings.append(
+                CodeAuditFinding(
+                    rule_id="CFG-WEB-02",
+                    severity="medium",
+                    category="web-security",
+                    file_path=rel,
+                    line=1,
+                    title="Missing Content-Security-Policy (CSP) Header in Nginx Config",
+                    detail="No Content-Security-Policy header found to mitigate XSS & token/cookie theft.",
+                    remediation="Add: add_header Content-Security-Policy \"default-src 'self'; object-src 'none'; frame-ancestors 'none'\" always;",
+                    owasp_or_cis="OWASP A03 (XSS) | ISO A.8.28",
+                )
+            )
+        if "proxy_cookie_flags" not in low_text and "set-cookie" in low_text and ("httponly" not in low_text or "secure" not in low_text):
+            findings.append(
+                CodeAuditFinding(
+                    rule_id="CFG-WEB-01",
+                    severity="high",
+                    category="web-security",
+                    file_path=rel,
+                    line=1,
+                    title="Insecure Cookie Flags (Missing HttpOnly / Secure)",
+                    detail="Cookie directive lacks HttpOnly and/or Secure flags, exposing session tokens to XSS or downgrade theft.",
+                    remediation="Enforce 'proxy_cookie_flags ~ secure httponly samesite=lax;' (or HttpOnly; Secure; SameSite=Lax).",
+                    owasp_or_cis="OWASP A07 | CWE-614 / CWE-1004 | ISO A.8.24",
+                )
+            )
 
 
 def _audit_sshd(rel: str, lines: list[str], findings: list[CodeAuditFinding]) -> None:
@@ -779,6 +821,26 @@ def run_code_audit(target: Path, max_files: int = 2000) -> CodeAuditReport:
             _audit_generic_secrets_and_owasp(rel, name_low, lines, findings, check_auth_enum=is_code)
             if name_low.endswith(".py"):
                 _audit_python_ast(rel, text, findings)
+                for idx_c, raw_c in enumerate(lines, start=1):
+                    low_c = raw_c.strip().lower()
+                    if low_c.startswith("#"):
+                        continue
+                    if re.search(r"\b(session_cookie_httponly|session_cookie_secure)\s*=\s*false\b", low_c) or (
+                        "set_cookie(" in low_c and ("httponly=false" in low_c or "secure=false" in low_c)
+                    ):
+                        findings.append(
+                            CodeAuditFinding(
+                                rule_id="CFG-WEB-01",
+                                severity="high",
+                                category="web-security",
+                                file_path=rel,
+                                line=idx_c,
+                                title="Insecure Python Web Cookie Flag (HttpOnly/Secure Disabled)",
+                                detail=f"Session/cookie security flag explicitly disabled: '{raw_c.strip()[:80]}'.",
+                                remediation="Set httponly=True, secure=True, and samesite='Lax' (or 'Strict') on all auth/session cookies.",
+                                owasp_or_cis="OWASP A07 | CWE-614 / CWE-1004 | ISO A.8.28",
+                            )
+                        )
 
     sev_rank = {"none": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
     max_sev = "none"
@@ -795,7 +857,7 @@ def run_code_audit(target: Path, max_files: int = 2000) -> CodeAuditReport:
         findings=findings,
         max_severity=max_sev,
         files_by_category=dict(sorted(files_by_cat.items())),
-        rules_evaluated=30,
+        rules_evaluated=33,
         duration_ms=round((time.perf_counter() - t0) * 1000.0, 1),
     )
 

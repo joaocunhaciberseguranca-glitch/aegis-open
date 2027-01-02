@@ -296,7 +296,7 @@ class TestV12EnterpriseAndSentinel(unittest.TestCase):
                 encoding="utf-8",
             )
             ca = run_code_audit(root)
-            self.assertEqual(ca.rules_evaluated, 30)
+            self.assertEqual(ca.rules_evaluated, 33)
             rids = {f.rule_id for f in ca.findings}
             self.assertTrue({"CFG-K8S-01", "CFG-K8S-02", "CFG-K8S-03", "CFG-TF-01", "CFG-TF-02"}.issubset(rids))
 

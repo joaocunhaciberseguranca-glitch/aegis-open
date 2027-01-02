@@ -28,10 +28,25 @@ def _clean_text(text: str, max_len: int = 220) -> str:
     return cleaned
 
 
-def append_alert_jsonl(alert_log_path: Path, payload: dict[str, Any]) -> None:
-    """Append a single structured alert JSON object to an NDJSON file with restricted permissions."""
+DEFAULT_ALERT_LOG_MAX_BYTES = 5 * 1024 * 1024  # 5 MB active + 5 MB backup = 10 MB hard ceiling
+
+
+def append_alert_jsonl(
+    alert_log_path: Path,
+    payload: dict[str, Any],
+    *,
+    max_bytes: int = DEFAULT_ALERT_LOG_MAX_BYTES,
+) -> None:
+    """Append a structured alert JSON line with automatic size-capped log rotation (<= 10 MB total)."""
     out = alert_log_path.resolve()
     out.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        if out.is_file() and out.stat().st_size >= max_bytes:
+            backup = out.with_name(out.name + ".1")
+            out.replace(backup)
+            _restrict_permissions(backup)
+    except OSError:
+        pass
     line = json.dumps(payload, ensure_ascii=False, sort_keys=True) + "\n"
     with open(out, "a", encoding="utf-8", newline="\n") as fh:
         fh.write(line)

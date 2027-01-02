@@ -213,6 +213,14 @@ def _evaluate_windows(checks: dict[str, object]) -> list[Finding]:
     else:
         out.append(Finding("WIN-APP-01", "Windows Installed Software Inventory Coverage", "PASS", "low", "software", f"Inventoried {app_count} installed Windows application(s) from Uninstall Registry.", "Run 'winget upgrade' periodically to identify OS/third-party security updates.", "CIS 2.1", "A.5.9", "Art. 21(2)(e)", "T1190"))
 
+    # WIN-BRW-01: Managed Browser Password Manager Policy (Chrome/Edge — anti-Infostealer)
+    if checks.get("browser_password_manager_disabled") is not None:
+        brw = checks.get("browser_password_manager_disabled")
+        if brw is True:
+            out.append(Finding("WIN-BRW-01", "Managed Browser Credential Policy (Anti-Infostealer)", "PASS", "medium", "browser", "Managed browser policy disables built-in browser password saving.", "No action required.", "CIS 5.2", "A.8.5", "Art. 21(2)(i)", "T1555.003"))
+        else:
+            out.append(Finding("WIN-BRW-01", "Managed Browser Credential Policy (Anti-Infostealer)", "SUGGESTION", "medium", "browser", "Managed browser policy allows saving passwords in local browser store (top Infostealer target).", "New-Item -Path 'HKLM:\\SOFTWARE\\Policies\\Google\\Chrome' -Force; Set-ItemProperty -Path 'HKLM:\\SOFTWARE\\Policies\\Google\\Chrome' -Name PasswordManagerEnabled -Type DWord -Value 0", "CIS 5.2", "A.8.5", "Art. 21(2)(i)", "T1555.003"))
+
     return out
 
 
@@ -308,6 +316,22 @@ def _evaluate_linux(checks: dict[str, object]) -> list[Finding]:
             out.append(Finding("LNX-MAC-01", "Enterprise Linux SELinux Enforcing Mode", "PASS", "high", "kernel", "SELinux Mandatory Access Control is in Enforcing mode.", "No action required.", "CIS 4.1", "A.8.9", "Art. 21(2)(a)", "T1068"))
         else:
             out.append(Finding("LNX-MAC-01", "Enterprise Linux SELinux Enforcing Mode", "WARNING", "high", "kernel", "SELinux is NOT in Enforcing mode (Permissive or Disabled).", "sudo setenforce 1 && set SELINUX=enforcing in /etc/selinux/config", "CIS 4.1", "A.8.9", "Art. 21(2)(a)", "T1068"))
+
+    # LNX-KRN-03: TCP SYN Cookies (anti-SYN flood DoS — evaluated when present on Linux host/snapshot)
+    if checks.get("kernel_tcp_syncookies") is not None:
+        syn = checks.get("kernel_tcp_syncookies")
+        if syn is True:
+            out.append(Finding("LNX-KRN-03", "IPv4 TCP SYN Cookies (Anti-SYN Flood)", "PASS", "medium", "network", "net.ipv4.tcp_syncookies=1 is enabled.", "No action required.", "CIS 3.3.8", "A.8.20", "Art. 21(2)(a)", "T1498"))
+        else:
+            out.append(Finding("LNX-KRN-03", "IPv4 TCP SYN Cookies (Anti-SYN Flood)", "WARNING", "medium", "network", "net.ipv4.tcp_syncookies is disabled (elevated SYN flood exposure).", "sudo sysctl -w net.ipv4.tcp_syncookies=1", "CIS 3.3.8", "A.8.20", "Art. 21(2)(a)", "T1498"))
+
+    # LNX-BRW-01: Managed Browser Password Manager Policy (anti-Infostealer)
+    if checks.get("browser_password_manager_disabled") is not None:
+        brw = checks.get("browser_password_manager_disabled")
+        if brw is True:
+            out.append(Finding("LNX-BRW-01", "Managed Browser Credential Policy (Anti-Infostealer)", "PASS", "medium", "browser", "Managed browser policy disables built-in browser password saving.", "No action required.", "CIS 5.2", "A.8.5", "Art. 21(2)(i)", "T1555.003"))
+        else:
+            out.append(Finding("LNX-BRW-01", "Managed Browser Credential Policy (Anti-Infostealer)", "SUGGESTION", "medium", "browser", "Managed browser policy allows saving passwords in local browser store (high-value Infostealer target).", "Set {\"PasswordManagerEnabled\": false} in /etc/opt/chrome/policies/managed/aegis.json and use a dedicated password manager.", "CIS 5.2", "A.8.5", "Art. 21(2)(i)", "T1555.003"))
 
     return out
 
@@ -412,6 +436,14 @@ def _evaluate_macos(checks: dict[str, object]) -> list[Finding]:
         out.append(Finding("MAC-LOCK-01", "macOS Screen Lock Password Required", "PASS", "medium", "access", "Password is required after sleep or screen saver.", "No action required.", "CIS 4.3", "A.7.7", "Art. 21(2)(i)", "T1078"))
     else:
         out.append(Finding("MAC-LOCK-01", "macOS Screen Lock Password Required", "SUGGESTION", "medium", "access", "Screen lock password requirement is not enabled.", "defaults write com.apple.screensaver askForPassword -int 1", "CIS 4.3", "A.7.7", "Art. 21(2)(i)", "T1078"))
+
+    # MAC-BRW-01: Managed Browser Password Manager Policy (anti-Infostealer)
+    if checks.get("browser_password_manager_disabled") is not None:
+        brw = checks.get("browser_password_manager_disabled")
+        if brw is True:
+            out.append(Finding("MAC-BRW-01", "Managed Browser Credential Policy (Anti-Infostealer)", "PASS", "medium", "browser", "Managed browser policy disables built-in browser password saving.", "No action required.", "CIS 5.2", "A.8.5", "Art. 21(2)(i)", "T1555.003"))
+        else:
+            out.append(Finding("MAC-BRW-01", "Managed Browser Credential Policy (Anti-Infostealer)", "SUGGESTION", "medium", "browser", "Browser password saving is enabled in policy (high-value Infostealer target).", "defaults write com.google.Chrome PasswordManagerEnabled -bool false", "CIS 5.2", "A.8.5", "Art. 21(2)(i)", "T1555.003"))
 
     return out
 

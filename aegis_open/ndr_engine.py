@@ -17,9 +17,14 @@ import statistics
 import uuid
 from collections import defaultdict
 from datetime import datetime, timezone
+from pathlib import Path
 
+from .allowlist import UserAllowlistStore
 from .ndr_baseline import NDRBaselineStore
 from .ndr_models import NDRAlert, NDRReport, NormalizedEvent
+
+LATERAL_ADMIN_PORTS = frozenset({22, 135, 445, 3389, 5985, 5986})
+AUTH_SERVICE_PORTS = frozenset({22, 445, 3389, 5900})
 
 COMMON_SAFE_PORTS = frozenset({53, 80, 123, 443})
 
@@ -736,6 +741,268 @@ def _detect_proxy_botnet_fanout(events: list[NormalizedEvent]) -> list[NDRAlert]
     return alerts
 
 
+def load_offline_ioc_feed(feed_paths: list[Path] | None) -> tuple[set[str], set[str]]:
+    """Load local offline Threat-Intel IoC feeds (plain text 1/line or JSON list/dict) into (ips, domains)."""
+    ips: set[str] = set()
+    domains: set[str] = set()
+    for fp in feed_paths or []:
+        if not fp.is_file():
+            continue
+        try:
+            raw = fp.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        candidates: list[str] = []
+        if fp.suffix.lower() == ".json":
+            try:
+                import json
+
+                obj = json.loads(raw)
+                if isinstance(obj, list):
+                    candidates.extend(str(x) for x in obj)
+                elif isinstance(obj, dict):
+                    for key in ("ips", "domains", "iocs", "indicators"):
+                        vals = obj.get(key)
+                        if isinstance(vals, list):
+                            candidates.extend(str(x) for x in vals)
+            except ValueError:
+                pass
+        else:
+            for ln in raw.splitlines():
+                s = ln.split("#", 1)[0].strip()
+                if s:
+                    candidates.append(s)
+        for item in candidates:
+            val = item.strip().lower().strip(".")
+            if not val:
+                continue
+            try:
+                ips.add(str(ipaddress.ip_address(val)))
+            except ValueError:
+                if "." in val and " " not in val:
+                    domains.add(val)
+    return ips, domains
+
+
+def _detect_inbound_ddos_flood(events: list[NormalizedEvent]) -> list[NDRAlert]:
+    """NDR-DDOS-01: Detect high-rate inbound connection/HTTP bursts against an internal host (>=40 events in <=60s)."""
+    by_pair: dict[tuple[str, str], list[NormalizedEvent]] = defaultdict(list)
+    for ev in events:
+        if (
+            ev.source == "suricata"
+            and ev.src_ip
+            and ev.dst_ip
+            and is_external_ip(ev.src_ip)
+            and is_internal_ip(ev.dst_ip)
+        ):
+            by_pair[(ev.src_ip, ev.dst_ip)].append(ev)
+
+    alerts: list[NDRAlert] = []
+    for (src_ip, dst_ip), evs in sorted(by_pair.items()):
+        if len(evs) < 40:
+            continue
+        evs_sorted = sorted(evs, key=lambda e: e.epoch_ts)
+        best_slice: list[NormalizedEvent] = []
+        left = 0
+        for right, ev in enumerate(evs_sorted):
+            while ev.epoch_ts - evs_sorted[left].epoch_ts > 60.0:
+                left += 1
+            if (right - left + 1) > len(best_slice):
+                best_slice = evs_sorted[left : right + 1]
+        if len(best_slice) >= 40:
+            ports = sorted({str(e.dst_port) for e in best_slice if e.dst_port})[:5]
+            alerts.append(
+                NDRAlert(
+                    alert_id=f"ndr-{uuid.uuid4().hex[:8]}",
+                    rule_id="NDR-DDOS-01",
+                    title="Inbound Volumetric / L7 DoS Flood Suspected",
+                    severity="critical" if len(best_slice) >= 120 else "high",
+                    risk_score=90 if len(best_slice) >= 120 else 82,
+                    confidence="high",
+                    mitre="T1498",
+                    src_entity=src_ip,
+                    target=dst_ip,
+                    explanation=(
+                        f"External source {src_ip} sent {len(best_slice)} inbound connections/requests to "
+                        f"{dst_ip} (ports={','.join(ports) or 'n/a'}) within <=60s."
+                    ),
+                    evidence_count=len(best_slice),
+                    first_seen_utc=best_slice[0].timestamp_utc,
+                    last_seen_utc=best_slice[-1].timestamp_utc,
+                    recommended_action=(
+                        f"Generate guarded IPS block via 'aegis-open ips' for {src_ip} and verify kernel "
+                        "tcp_syncookies + Nginx limit_req rate limiting."
+                    ),
+                    iocs=[src_ip] if _is_external_ioc(src_ip) else [],
+                )
+            )
+    return alerts
+
+
+def _detect_auth_bruteforce(events: list[NormalizedEvent]) -> list[NDRAlert]:
+    """NDR-BRUTE-01: Detect SSH/RDP/SMB/HTTP authentication brute-force bursts (>=8 failures in <=120s)."""
+    by_src: dict[str, list[NormalizedEvent]] = defaultdict(list)
+    for ev in events:
+        if not ev.src_ip or ev.src_ip in {"127.0.0.1", "::1"}:
+            continue
+        rl = (ev.rule_name or "").lower()
+        is_auth_fail = ev.event_type == "auth_fail" or any(
+            k in rl for k in ("authentication failed", "failed password", "logon failure", "brute", "invalid user", "4625")
+        )
+        if is_auth_fail:
+            by_src[ev.src_ip].append(ev)
+
+    alerts: list[NDRAlert] = []
+    for src_ip, evs in sorted(by_src.items()):
+        if len(evs) < 8:
+            continue
+        evs_sorted = sorted(evs, key=lambda e: e.epoch_ts)
+        best_slice: list[NormalizedEvent] = []
+        left = 0
+        for right, ev in enumerate(evs_sorted):
+            while ev.epoch_ts - evs_sorted[left].epoch_ts > 120.0:
+                left += 1
+            if (right - left + 1) > len(best_slice):
+                best_slice = evs_sorted[left : right + 1]
+        if len(best_slice) >= 8:
+            ports = sorted({str(e.dst_port) for e in best_slice if e.dst_port})[:4]
+            alerts.append(
+                NDRAlert(
+                    alert_id=f"ndr-{uuid.uuid4().hex[:8]}",
+                    rule_id="NDR-BRUTE-01",
+                    title="Authentication Brute-Force / Credential Stuffing Burst",
+                    severity="critical" if len(best_slice) >= 25 else "high",
+                    risk_score=88 if len(best_slice) >= 25 else 82,
+                    confidence="high",
+                    mitre="T1110",
+                    src_entity=src_ip,
+                    target=best_slice[0].dst_ip or "auth-service",
+                    explanation=(
+                        f"{src_ip} generated {len(best_slice)} authentication failures within <=120s "
+                        f"(ports={','.join(ports) or 'auth'})."
+                    ),
+                    evidence_count=len(best_slice),
+                    first_seen_utc=best_slice[0].timestamp_utc,
+                    last_seen_utc=best_slice[-1].timestamp_utc,
+                    recommended_action=(
+                        f"Block {src_ip} using 'aegis-open ips' (respecting Auto-Allowlist), enforce SSH keys/FIDO2, "
+                        "and disable PasswordAuthentication."
+                    ),
+                    iocs=[src_ip] if _is_external_ioc(src_ip) else [],
+                )
+            )
+    return alerts
+
+
+def _detect_lateral_movement(events: list[NormalizedEvent]) -> list[NDRAlert]:
+    """NDR-LATERAL-01: Detect internal host fanning out to >=4 internal targets on admin ports (SMB/RDP/SSH/WinRM)."""
+    by_src: dict[str, list[NormalizedEvent]] = defaultdict(list)
+    for ev in events:
+        if (
+            ev.source == "suricata"
+            and ev.src_ip
+            and ev.dst_ip
+            and ev.src_ip != ev.dst_ip
+            and is_internal_ip(ev.src_ip)
+            and is_internal_ip(ev.dst_ip)
+            and ev.dst_port in LATERAL_ADMIN_PORTS
+        ):
+            by_src[ev.src_ip].append(ev)
+
+    alerts: list[NDRAlert] = []
+    for src_ip, evs in sorted(by_src.items()):
+        evs_sorted = sorted(evs, key=lambda e: e.epoch_ts)
+        best_targets: set[str] = set()
+        best_slice: list[NormalizedEvent] = []
+        left = 0
+        for right, ev in enumerate(evs_sorted):
+            while ev.epoch_ts - evs_sorted[left].epoch_ts > 300.0:
+                left += 1
+            win = evs_sorted[left : right + 1]
+            tgts = {e.dst_ip for e in win if e.dst_ip}
+            if len(tgts) > len(best_targets):
+                best_targets = tgts
+                best_slice = win
+        if len(best_targets) >= 4:
+            ports = sorted({str(e.dst_port) for e in best_slice if e.dst_port})
+            alerts.append(
+                NDRAlert(
+                    alert_id=f"ndr-{uuid.uuid4().hex[:8]}",
+                    rule_id="NDR-LATERAL-01",
+                    title="Suspected Internal Lateral Movement (Admin Protocol Fan-Out)",
+                    severity="high",
+                    risk_score=84,
+                    confidence="high",
+                    mitre="T1021",
+                    src_entity=src_ip,
+                    target=f"{len(best_targets)} internal host(s)",
+                    explanation=(
+                        f"Internal host {src_ip} connected to {len(best_targets)} distinct internal hosts on "
+                        f"admin ports ({','.join(ports)}) within <=300s."
+                    ),
+                    evidence_count=len(best_slice),
+                    first_seen_utc=best_slice[0].timestamp_utc,
+                    last_seen_utc=best_slice[-1].timestamp_utc,
+                    recommended_action=(
+                        f"Verify whether {src_ip} is an authorized jump/admin server; if not, isolate immediately "
+                        "and run 'aegis-open hunt' + 'aegis-open triage'."
+                    ),
+                    iocs=[],
+                )
+            )
+    return alerts
+
+
+def _detect_offline_threat_intel(
+    events: list[NormalizedEvent],
+    ioc_ips: set[str],
+    ioc_domains: set[str],
+) -> list[NDRAlert]:
+    """NDR-INTEL-01: Match events deterministically against local offline Threat-Intel IoC feeds."""
+    if not ioc_ips and not ioc_domains:
+        return []
+    dom_roots = frozenset(ioc_domains)
+    matched: dict[tuple[str, str], list[NormalizedEvent]] = defaultdict(list)
+    for ev in events:
+        if not ev.src_ip:
+            continue
+        hit = ""
+        if ev.dst_ip and ev.dst_ip in ioc_ips:
+            hit = ev.dst_ip
+        elif ev.src_ip in ioc_ips:
+            hit = ev.src_ip
+        elif ev.domain:
+            d = ev.domain.lower().strip(".")
+            if _domain_matches(d, dom_roots):
+                hit = d
+        if hit:
+            matched[(ev.src_ip, hit)].append(ev)
+
+    alerts: list[NDRAlert] = []
+    for (src_ip, hit), evs in sorted(matched.items()):
+        evs_sorted = sorted(evs, key=lambda e: e.epoch_ts)
+        alerts.append(
+            NDRAlert(
+                alert_id=f"ndr-{uuid.uuid4().hex[:8]}",
+                rule_id="NDR-INTEL-01",
+                title="Offline Threat-Intelligence IoC Feed Match",
+                severity="critical",
+                risk_score=94,
+                confidence="high",
+                mitre="T1071",
+                src_entity=src_ip,
+                target=hit,
+                explanation=f"Traffic between {src_ip} and known malicious indicator '{hit}' matched local offline IoC feed ({len(evs_sorted)} event(s)).",
+                evidence_count=len(evs_sorted),
+                first_seen_utc=evs_sorted[0].timestamp_utc,
+                last_seen_utc=evs_sorted[-1].timestamp_utc,
+                recommended_action=f"Isolate {src_ip}, preserve forensic bundle, and block '{hit}' via 'aegis-open ips' / aegis-ioc-portal.",
+                iocs=[hit] if _is_external_ioc(hit) else [],
+            )
+        )
+    return alerts
+
+
 def analyze_ndr_events(
     events: list[NormalizedEvent],
     sources_ingested: dict[str, int],
@@ -743,8 +1010,11 @@ def analyze_ndr_events(
     store: NDRBaselineStore | None = None,
     learn: bool = False,
     protected_domains: list[str] | None = None,
+    ioc_feed_paths: list[Path] | None = None,
+    profile: str = "server",
+    user_allowlist_path: Path | None = None,
 ) -> NDRReport:
-    """Run lightweight behavioral NDR analysis (or baseline learning) over normalized events."""
+    """Run lightweight behavioral NDR analysis (14 detectors) or baseline learning over normalized events."""
     mode = "learn" if learn else "detect"
     alerts: list[NDRAlert] = []
 
@@ -752,6 +1022,7 @@ def analyze_ndr_events(
         if store is not None:
             store.learn_events(events)
     else:
+        ioc_ips, ioc_domains = load_offline_ioc_feed(ioc_feed_paths)
         alerts.extend(_detect_beaconing(events))
         alerts.extend(_detect_exfiltration(events, store))
         alerts.extend(_detect_dns_tunneling(events))
@@ -761,7 +1032,26 @@ def analyze_ndr_events(
         alerts.extend(_detect_typosquatting_and_homoglyphs(events, protected_domains=protected_domains))
         alerts.extend(_detect_cryptojacking(events))
         alerts.extend(_detect_proxy_botnet_fanout(events))
+        alerts.extend(_detect_inbound_ddos_flood(events))
+        alerts.extend(_detect_auth_bruteforce(events))
+        alerts.extend(_detect_lateral_movement(events))
+        alerts.extend(_detect_offline_threat_intel(events, ioc_ips, ioc_domains))
         alerts.extend(_correlate_multi_signal(events, alerts))
+
+        # Apply user allowlist exclusions & personal low-noise profile filtering
+        user_al = UserAllowlistStore(user_allowlist_path).load()
+        trusted_ips = set(user_al.get("ips") or [])
+        trusted_doms = frozenset(user_al.get("domains") or [])
+        filtered: list[NDRAlert] = []
+        for a in alerts:
+            if a.target in trusted_ips or a.src_entity in trusted_ips:
+                continue
+            if trusted_doms and _domain_matches(a.target.lower().strip("."), trusted_doms):
+                continue
+            if profile == "personal" and a.rule_id in {"NDR-DEST-01", "NDR-SCAN-01"} and a.risk_score < 75:
+                continue
+            filtered.append(a)
+        alerts = filtered
         alerts.sort(key=lambda a: (-a.risk_score, a.rule_id, a.src_entity))
 
     all_iocs = sorted({ioc for a in alerts for ioc in a.iocs})

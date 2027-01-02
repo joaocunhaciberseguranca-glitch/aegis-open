@@ -168,11 +168,11 @@ class TestV11AntiCaaSAndDFIR(unittest.TestCase):
             watch_dir = root / "docs"
             db_path = root / "fim.db"
             created = deploy_deception_canaries(watch_dir)
-            self.assertEqual(len(created), 3)
+            self.assertEqual(len(created), 4)
 
             store = FIMStore(db_path)
             init_rep = init_fim_baseline("canary-test", [watch_dir], store)
-            self.assertEqual(init_rep.scanned_files, 3)
+            self.assertEqual(init_rep.scanned_files, 4)
 
             # Simulate zero-day AI ransomware encrypting canary #1 (low entropy -> ~7.95 bits/byte)
             created[0].write_bytes(secrets.token_bytes(4096))

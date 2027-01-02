@@ -2,6 +2,28 @@
 
 All notable changes to `aegis-open` are documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] - 2027-01-02 ("Hybrid IDS/IPS, Zero-Config Auto-Allowlist, 24/7 Monitoring & Web/Browser Hardening")
+### Added
+- **Zero-Config Dynamic Auto-Allowlist & User Exclusions (`aegis_open/allowlist.py`, `aegis-open allowlist`):**
+  - Automatically discovers and protects local default gateway(s), OS-configured DNS resolvers, active SSH client IP, public DNS (`1.1.1.1`, `8.8.8.8`, `9.9.9.9`), loopback, link-local, multicast, and RFC1918 LAN ranges — preventing accidental self-lockout for both everyday users and servers.
+  - Filters benign everyday Office/browser temp files (`~$*`, `.tmp`, `.crdownload`, `.part`, `.DS_Store`, `Thumbs.db`) plus user-configured exclusions (`~/.aegis_open/allowlist.json`) in FIM scans.
+- **Hybrid IDS/IPS Extension (`aegis_open/live_ids.py`, `aegis_open/ndr_engine.py`, `aegis_open/ips_engine.py`):**
+  - **Zero-Suricata Host IDS (`aegis-open ndr --live`):** read-only native socket & auth-failure inspection across Windows, Linux, and macOS (zero packet drivers, zero core network imports).
+  - **4 New IDS Detectors (now 14 total):** `NDR-DDOS-01` (inbound volumetric/L7 DoS flood, `T1498`), `NDR-BRUTE-01` (SSH/RDP/SMB/HTTP brute-force bursts, `T1110`), `NDR-LATERAL-01` (internal admin-port lateral fan-out, `T1021`), and `NDR-INTEL-01` (offline Threat-Intel `--ioc-feed` matching, `T1071`), plus `--profile personal|server`.
+  - **Guarded IPS Orchestrator (`aegis-open ips`):** fail2ban-style dry-run containment with Auto-Allowlist protection, risk-score gate (`>= 80`), SQLite audit trail, guaranteed 1-step rollback (`--out-rollback`), and native generators for Windows Firewall, Linux `nftables` (with native TTL timeout) & `ufw`, macOS `pfctl`, and Suricata IPS (`aegis_drop.rules`).
+- **Interactive HTML Dossier Opener (`aegis_open/cli.py`):**
+  - Added `--open` / `--no-open` and an interactive TTY-only `[y/N]` prompt to open generated HTML dossiers in the OS default browser on `report` and `fleet-report` (never hangs in CI/pipes, zero `webbrowser`/network imports).
+- **24/7 Continuous Monitoring Setup & Size-Capped Log Rotation (`aegis_open/ips_engine.py`, `aegis_open/notifier.py`):**
+  - Added **`aegis-open monitor-setup`** dry-run generator for Windows Task Scheduler, macOS `launchd`, and Linux `systemd` (no repo clone needed for PyPI/Homebrew users).
+  - Added automatic 5 MB log rotation (10 MB hard ceiling) on `alerts.jsonl` across `fim watch` and `sentinel`.
+- **Core Hardening, Web/Cookie Security, Honeycreds & IAB Sentinel Deltas (Closes Issues `#1`–`#6`):**
+  - `LNX-KRN-03`: Linux `net.ipv4.tcp_syncookies=1` anti-SYN flood check (`collectors.py`, `rules.py`).
+  - `WIN-BRW-01` / `LNX-BRW-01` / `MAC-BRW-01`: cross-OS read-only managed browser `PasswordManagerEnabled` policy audit (never touches user profiles/cookies).
+  - `code-audit` (**33 rules**): added `CFG-NGX-05` (`limit_req_zone` anti-L7 DDoS), `CFG-WEB-01` (insecure cookies missing `HttpOnly`/`Secure`), and `CFG-WEB-02` (missing `Content-Security-Policy`).
+  - `fim`: added `00_aegis_honeycred_aws_env.txt` decoy honeycred canary (`--create-canaries`).
+  - `sentinel`: tracks SQLite deltas of SSH `authorized_keys` (`SENT-SSH-DELTA-01`, `T1098.004`) and local privileged admin groups (`SENT-ADMIN-DELTA-01`, `T1136`).
+  - Added **`docs/INTEGRATIONS.md`** (OWASP DefectDojo SARIF/SBOM, Wazuh `alerts.jsonl`, Suricata IPS & `aegis-ioc-portal`) and a dedicated **"After Install: 24/7 Continuous Monitoring"** section in `README.md`.
+
 ## [1.2.1] - 2027-01-02 ("Board Residual Risk Mapping, CISO Fleet HTML & 3-OS CI Matrix")
 ### Added
 - **Board-Level Coverage Gaps & Blind Spots → Residual Risk Register (`aegis_open/grc_report.py`, `aegis_open/fleet_report.py`):**

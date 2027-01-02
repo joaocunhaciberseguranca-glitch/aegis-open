@@ -90,7 +90,46 @@ class SentinelStateStore:
                 )
                 """
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS sentinel_baselines (
+                    key TEXT PRIMARY KEY,
+                    value_hash TEXT NOT NULL,
+                    summary TEXT NOT NULL,
+                    updated_utc TEXT NOT NULL
+                )
+                """
+            )
         _restrict_permissions(self.db_path)
+
+    def check_and_update_baseline(self, key: str, items: list[str], now_utc: str) -> tuple[bool, list[str]]:
+        """Compare sorted item list against stored SQLite baseline. Returns (changed, newly_added_items)."""
+        norm = sorted({s.strip() for s in items if s.strip()})
+        digest = hashlib.sha256("\n".join(norm).encode("utf-8")).hexdigest()
+        summary = json.dumps(norm, ensure_ascii=False)
+        with closing(self._connect()) as conn, conn:
+            row = conn.execute(
+                "SELECT value_hash, summary FROM sentinel_baselines WHERE key=?",
+                (key,),
+            ).fetchone()
+            if row is None:
+                conn.execute(
+                    "INSERT INTO sentinel_baselines (key, value_hash, summary, updated_utc) VALUES (?, ?, ?, ?)",
+                    (key, digest, summary, now_utc),
+                )
+                return False, []
+            if row["value_hash"] == digest:
+                return False, []
+            try:
+                old_set = set(json.loads(row["summary"]))
+            except ValueError:
+                old_set = set()
+            added = sorted(set(norm) - old_set)
+            conn.execute(
+                "UPDATE sentinel_baselines SET value_hash=?, summary=?, updated_utc=? WHERE key=?",
+                (digest, summary, now_utc, key),
+            )
+            return True, added
 
     def mark_and_filter_new(self, alerts: list[SentinelAlert], now_utc: str) -> list[SentinelAlert]:
         new_ones: list[SentinelAlert] = []
@@ -123,6 +162,49 @@ def _make_sig(pillar: str, rule_id: str, key: str) -> str:
     return hashlib.sha256(raw).hexdigest()[:24]
 
 
+def _snapshot_ssh_authorized_keys(extra_paths: list[Path] | None = None) -> list[str]:
+    """Read-only fingerprint list of SSH authorized_keys entries (never logs private keys)."""
+    entries: list[str] = []
+    candidates: list[Path] = []
+    if extra_paths is not None:
+        candidates.extend(extra_paths)
+    else:
+        candidates.append(Path.home() / ".ssh" / "authorized_keys")
+        root_ak = Path("/root/.ssh/authorized_keys")
+        if root_ak.is_file():
+            candidates.append(root_ak)
+    for ak in candidates:
+        if not ak.is_file():
+            continue
+        try:
+            for line in ak.read_text(encoding="utf-8", errors="ignore").splitlines():
+                s = line.strip()
+                if not s or s.startswith("#"):
+                    continue
+                fp = hashlib.sha256(s.encode("utf-8")).hexdigest()[:16]
+                entries.append(f"{ak.name}:sha256:{fp}")
+        except OSError:
+            continue
+    return sorted(set(entries))
+
+
+def _snapshot_local_admin_members() -> list[str]:
+    """Read-only snapshot of local privileged group members (Linux /etc/group sudo/wheel)."""
+    members: list[str] = []
+    grp = Path("/etc/group")
+    if grp.is_file():
+        try:
+            for line in grp.read_text(encoding="utf-8", errors="ignore").splitlines():
+                parts = line.split(":")
+                if len(parts) >= 4 and parts[0] in {"sudo", "wheel", "admin"} and parts[3].strip():
+                    for m in parts[3].split(","):
+                        if m.strip():
+                            members.append(f"{parts[0]}:{m.strip()}")
+        except OSError:
+            pass
+    return sorted(set(members))
+
+
 def run_sentinel_cycle(
     state_store: SentinelStateStore,
     *,
@@ -131,6 +213,7 @@ def run_sentinel_cycle(
     fim_store: FIMStore | None = None,
     ai_paths: list[Path] | None = None,
     agent_log: Path | None = None,
+    ssh_keys_paths: list[Path] | None = None,
     include_hunt: bool = True,
     check_host_antiforensics: bool = True,
     notify: bool = False,
@@ -226,6 +309,39 @@ def run_sentinel_cycle(
                     mitre=af.mitre,
                     title=af.title,
                     detail=af.detail,
+                    is_new=True,
+                )
+            )
+
+    # 5. IAB Persistence Delta Tracking (SSH authorized_keys & local admin group additions across cycles)
+    ssh_entries = _snapshot_ssh_authorized_keys(ssh_keys_paths)
+    ssh_changed, ssh_added = state_store.check_and_update_baseline("ssh_authorized_keys", ssh_entries, now_utc)
+    if ssh_changed and ssh_added:
+        all_alerts.append(
+            SentinelAlert(
+                signature=_make_sig("sentinel", "SENT-SSH-DELTA-01", "|".join(ssh_added)),
+                pillar="sentinel",
+                rule_id="SENT-SSH-DELTA-01",
+                severity="critical",
+                mitre="T1098.004",
+                title="New SSH authorized_keys Entry Added Between Sentinel Cycles",
+                detail=f"{len(ssh_added)} new SSH key fingerprint(s) detected: {', '.join(ssh_added[:4])}",
+                is_new=True,
+            )
+        )
+    if check_host_antiforensics:
+        admin_members = _snapshot_local_admin_members()
+        adm_changed, adm_added = state_store.check_and_update_baseline("local_admin_members", admin_members, now_utc)
+        if adm_changed and adm_added:
+            all_alerts.append(
+                SentinelAlert(
+                    signature=_make_sig("sentinel", "SENT-ADMIN-DELTA-01", "|".join(adm_added)),
+                    pillar="sentinel",
+                    rule_id="SENT-ADMIN-DELTA-01",
+                    severity="critical",
+                    mitre="T1136",
+                    title="New Privileged Admin Group Member Added Between Cycles",
+                    detail=f"{len(adm_added)} new privileged account(s): {', '.join(adm_added[:4])}",
                     is_new=True,
                 )
             )
