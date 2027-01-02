@@ -2,6 +2,18 @@
 
 All notable changes to `aegis-open` are documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [1.2.1] - 2027-01-02 ("Board Residual Risk Mapping, CISO Fleet HTML & 3-OS CI Matrix")
+### Added
+- **Board-Level Coverage Gaps & Blind Spots → Residual Risk Register (`aegis_open/grc_report.py`, `aegis_open/fleet_report.py`):**
+  - Ties missing telemetry pillars (`audit`, `fim`, `hunt`, `ndr`, `triage`, `rbvm`) and unprivileged OS blind spots directly to concrete board-visible residual risk entries (`RISK-GAP-*`, `RISK-BLIND-*`) with MITRE ATT&CK exposure, ISO 27001 / NIS2 mapping, and quarterly ISMS review actions across HTML, JSON, Terminal, and Markdown dossiers.
+- **CISO-Grade Enterprise Fleet HTML Dossier (`aegis_open/fleet_report.py`):**
+  - Ships the upgraded multi-OS offline HTML Fleet Dossier (inline SVG resilience bar chart with 80% target threshold, consolidated ISO/IEC 27001 + NIS2 readiness matrix, deduplicated multi-host remediation roadmap, MITRE/IoC chips, and explicit blind-spot disclosure) to PyPI & GHCR.
+- **Automated 3-OS CI Matrix (`.github/workflows/ci.yml`):**
+  - Added automated `macos-latest` and `windows-latest` full unit test + live read-only CLI smoke jobs alongside Ubuntu Python 3.11/3.12/3.13, Ruff, Bandit, and SARIF dogfooding.
+
+### Fixed
+- **Fleet Report Scoring & Hunt Ingestion (`aegis_open/fleet_report.py`):** Eliminated double-penalization of audit warnings on top of `hardening_index` and fixed `hunt` JSON report classification (`checks_run`/`telemetry`).
+
 ## [1.2.0] - 2027-01-01 ("Enterprise Fleet, Anti-Ransomware FIM 2.0, Dwell-Time Sentinel & AI-Guard")
 ### Added
 - **Anti-Ransomware FIM 2.0 & Continuous Personal/Enterprise Watch (`aegis_open/fim.py`, `aegis_open/notifier.py`):**

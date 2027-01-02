@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__
+from .grc_report import ResidualRiskEntry, map_coverage_gaps_to_residual_risk
 
 
 @dataclass(frozen=True)
@@ -81,12 +82,14 @@ class FleetReport:
     compliance_domains: list[FleetComplianceDomain]
     roadmap: list[FleetRoadmapItem]
     blind_spots: list[str]
+    residual_risk_register: list[ResidualRiskEntry]
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
         data["hosts"] = [h.to_dict() for h in self.hosts]
         data["compliance_domains"] = [c.to_dict() for c in self.compliance_domains]
         data["roadmap"] = [r.to_dict() for r in self.roadmap]
+        data["residual_risk_register"] = [r.to_dict() for r in self.residual_risk_register]
         return data
 
 
@@ -491,6 +494,24 @@ def build_fleet_report(
         )
     )
 
+    unique_blind_spots = sorted(set(blind_spots))[:40]
+    pillar_missing_hosts: dict[str, list[str]] = {}
+    for pillar in ("audit", "fim", "hunt", "ndr", "triage", "rbvm"):
+        missing = [
+            h.hostname
+            for h in host_summaries
+            if "dossier" not in h.pillars and pillar not in h.pillars
+        ]
+        if missing:
+            pillar_missing_hosts[pillar] = sorted(missing)
+
+    fleet_residual_risk = map_coverage_gaps_to_residual_risk(
+        loaded_pillars=set(),
+        blind_spots=unique_blind_spots,
+        scope_label=organization,
+        pillar_missing_hosts=pillar_missing_hosts,
+    )
+
     return FleetReport(
         fleet_run_id=f"fleet-{uuid.uuid4().hex[:10]}",
         timestamp_utc=datetime.now(timezone.utc).isoformat(),
@@ -507,7 +528,8 @@ def build_fleet_report(
         hosts=host_summaries,
         compliance_domains=compliance_domains,
         roadmap=roadmap_items[:40],
-        blind_spots=sorted(set(blind_spots))[:40],
+        blind_spots=unique_blind_spots,
+        residual_risk_register=fleet_residual_risk,
     )
 
 
@@ -538,6 +560,12 @@ def render_fleet_terminal(report: FleetReport) -> str:
             lines.append(
                 f"  * ({r.horizon} | {r.priority}) [{r.rule_id}] {r.title} -> {len(r.affected_hosts)} host(s): {', '.join(r.affected_hosts[:4])}"
             )
+    if report.residual_risk_register:
+        lines.append(
+            f"\n[FLEET COVERAGE GAPS -> BOARD RESIDUAL RISK REGISTER] ({len(report.residual_risk_register)} entry/entries)"
+        )
+        for rr in report.residual_risk_register[:6]:
+            lines.append(f"  ~ [{rr.risk_id} | {rr.impact}] {rr.residual_risk_entry} ({rr.affected_scope})")
     return "\n".join(lines) + "\n"
 
 
@@ -664,6 +692,24 @@ def render_fleet_html(report: FleetReport) -> str:
     if not roadmap_rows:
         roadmap_rows.append("<tr><td colspan='6'>No open remediation actions across monitored fleet.</td></tr>")
 
+    residual_rows = []
+    for rr in report.residual_risk_register:
+        imp_bg = "#ea580c" if rr.impact == "HIGH" else "#ca8a04"
+        residual_rows.append(
+            "<tr>"
+            f"<td><code>{e(rr.risk_id)}</code></td>"
+            f"<td><span class='badge' style='background:{imp_bg}'>{e(rr.impact)}</span></td>"
+            f"<td><strong>{e(rr.residual_risk_entry)}</strong><div class='muted'>{e(rr.gap_source)} &middot; {e(rr.affected_scope)}</div></td>"
+            f"<td><code>{e(rr.mitre_exposure)}</code></td>"
+            f"<td><code>{e(rr.iso_nis2)}</code></td>"
+            f"<td>{e(rr.closure_action)}<div class='muted'>{e(rr.review_cadence)}</div></td>"
+            "</tr>"
+        )
+    if not residual_rows:
+        residual_rows.append(
+            "<tr><td colspan='6'>Full 6-pillar telemetry coverage achieved with 0 unprivileged blind spots across monitored hosts.</td></tr>"
+        )
+
     blind_html = ""
     if report.blind_spots:
         items = "".join(f"<li><code>{e(b)}</code></li>" for b in report.blind_spots)
@@ -778,6 +824,15 @@ def render_fleet_html(report: FleetReport) -> str:
   <section class="card">
     <h2>Aggregated MITRE ATT&amp;CK Coverage &amp; External IoCs (Human-in-the-Loop Required)</h2>
     {chips_html}
+  </section>
+
+  <section class="card">
+    <h2>Fleet Coverage Gaps &amp; Blind Spots -&gt; Board Residual Risk Register</h2>
+    <p class="muted">Maps missing telemetry pillars and unprivileged host blind spots directly to board-visible residual risk entries (recommended quarterly ISMS &amp; detection-drift review).</p>
+    <table>
+      <thead><tr><th>Risk ID</th><th>Impact</th><th>Board Residual Risk Entry &amp; Affected Scope</th><th>ATT&amp;CK Exposure</th><th>ISO / NIS2</th><th>Quarterly Closure Action</th></tr></thead>
+      <tbody>{''.join(residual_rows)}</tbody>
+    </table>
   </section>
 
   {blind_html}

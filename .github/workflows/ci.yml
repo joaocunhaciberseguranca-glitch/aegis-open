@@ -42,3 +42,28 @@ jobs:
           path: "."
           fail-on-high: "true"
           sarif-file: "aegis-dogfood.sarif"
+
+  cross-os-test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Run full unit test suite on ${{ matrix.os }}
+        run: python -m unittest discover -s tests -v
+
+      - name: Live read-only CLI smoke check on ${{ matrix.os }}
+        run: |
+          python -m aegis_open.cli --version
+          python -m aegis_open.cli audit --no-save
+          python -m aegis_open.cli triage --paths .
+          python -m aegis_open.cli code-audit --path . --fail-on-high

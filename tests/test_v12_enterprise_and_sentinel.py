@@ -30,7 +30,12 @@ from aegis_open.fim import (
     watch_fim_baseline,
 )
 from aegis_open.fleet_report import build_fleet_report, render_fleet_html
-from aegis_open.grc_report import build_grc_dossier
+from aegis_open.grc_report import (
+    build_grc_dossier,
+    render_dossier_html,
+    render_dossier_markdown,
+    render_dossier_terminal,
+)
 from aegis_open.models import HostSnapshot
 from aegis_open.ndr_engine import analyze_ndr_events
 from aegis_open.ndr_models import NormalizedEvent
@@ -331,6 +336,67 @@ class TestV12EnterpriseAndSentinel(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(r.returncode, 0, f"{subcmd} --help failed: {r.stderr}")
+
+    def test_residual_risk_register_maps_blind_spots_and_missing_pillars(self) -> None:
+        dossier = build_grc_dossier(
+            organization="Board Governance Test",
+            audit_dict={
+                "hostname_label": "SRV-GOV-01",
+                "os_family": "windows",
+                "hardening_index": 88,
+                "findings": [
+                    {
+                        "check_id": "WIN-ENC-01",
+                        "status": "SKIPPED",
+                        "severity": "high",
+                        "detail": "BitLocker query requires Administrator privileges.",
+                    }
+                ],
+            },
+            triage_dict={
+                "hostname_label": "SRV-GOV-01",
+                "os_family": "windows",
+                "findings": [],
+                "skipped_checks": ["DFIR-ANTIFOR-01: Security Event Log (ID 1102) requires Admin."],
+            },
+        )
+        rids = {r.risk_id for r in dossier.residual_risk_register}
+        self.assertIn("RISK-GAP-NDR", rids)
+        self.assertIn("RISK-GAP-FIM", rids)
+        self.assertIn("RISK-BLIND-LOG", rids)
+        self.assertIn("RISK-BLIND-CFG", rids)
+        self.assertNotIn("RISK-GAP-CFG", rids)
+        self.assertNotIn("RISK-GAP-DFIR", rids)
+
+        self.assertIn("Board Residual Risk Register", render_dossier_html(dossier))
+        self.assertIn("RISK-BLIND-LOG", render_dossier_terminal(dossier))
+        self.assertIn("RISK-GAP-NDR", render_dossier_markdown(dossier))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            rep_dir = Path(tmp)
+            (rep_dir / "srv_audit.json").write_text(
+                json.dumps(
+                    {
+                        "hostname_label": "SRV-GOV-01",
+                        "os_family": "windows",
+                        "hardening_index": 88,
+                        "findings": [
+                            {
+                                "check_id": "WIN-ENC-01",
+                                "status": "SKIPPED",
+                                "severity": "high",
+                                "detail": "BitLocker requires Admin",
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            fleet = build_fleet_report([rep_dir], organization="Gov Fleet")
+            f_rids = {r.risk_id for r in fleet.residual_risk_register}
+            self.assertIn("RISK-GAP-NDR", f_rids)
+            self.assertIn("RISK-BLIND-CFG", f_rids)
+            self.assertIn("Board Residual Risk Register", render_fleet_html(fleet))
 
 
 if __name__ == "__main__":

@@ -61,6 +61,189 @@ class RoadmapAction:
 
 
 @dataclass(frozen=True)
+class ResidualRiskEntry:
+    risk_id: str
+    impact: str  # HIGH | MEDIUM
+    gap_source: str
+    residual_risk_entry: str
+    mitre_exposure: str
+    iso_nis2: str
+    review_cadence: str
+    closure_action: str
+    affected_scope: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+_PILLAR_RISK_CATALOG: tuple[tuple[str, str, str, str, str, str, str], ...] = (
+    (
+        "audit",
+        "RISK-GAP-CFG",
+        "HIGH",
+        "Unverified OS Configuration & Hardening Drift",
+        "T1021 / T1557 / T1003",
+        "ISO 27001 A.8.9 | NIS2 Art. 21(2)(a)",
+        "Run 'aegis-open audit' quarterly (or via CI/scheduled task) and track drift with 'diff'.",
+    ),
+    (
+        "fim",
+        "RISK-GAP-FIM",
+        "HIGH",
+        "Undetected Ransomware Encryption or Integrity Tampering",
+        "T1486 / T1554",
+        "ISO 27001 A.8.24 | NIS2 Art. 21(2)(h)",
+        "Initialize SHA-256 + magic-byte header FIM baseline & canaries ('aegis-open fim init --create-canaries').",
+    ),
+    (
+        "hunt",
+        "RISK-GAP-MEM",
+        "HIGH",
+        "Unobserved Fileless / Volatile Memory & Persistence Threats",
+        "T1055 / T1547 / T1053",
+        "ISO 27001 A.8.7 | NIS2 Art. 21(2)(a)",
+        "Run elevated 'aegis-open hunt' or 'sentinel' sweeps to inspect RWX memory and persistence points.",
+    ),
+    (
+        "ndr",
+        "RISK-GAP-NDR",
+        "HIGH",
+        "Unmonitored Perimeter / Lateral C2 & Data Exfiltration",
+        "T1071 / T1041 / T1046",
+        "ISO 27001 A.8.15 / A.8.20 | NIS2 Art. 21(2)(b)",
+        "Ingest Suricata/Wazuh telemetry into 'aegis-open ndr' and review quarterly detection baselines.",
+    ),
+    (
+        "triage",
+        "RISK-GAP-DFIR",
+        "MEDIUM",
+        "Uninspected Masquerading Binaries, NTFS ADS & IAB Artifacts",
+        "T1036 / T1564.004 / T1098.004",
+        "ISO 27001 A.8.7 | NIS2 Art. 21(2)(b)",
+        "Run 'aegis-open triage' on high-risk paths and seal evidence with 'forensic-bundle'.",
+    ),
+    (
+        "rbvm",
+        "RISK-GAP-VUL",
+        "MEDIUM",
+        "Unprioritized CISA KEV / High-EPSS Software Vulnerability Exposure",
+        "T1190 / T1068",
+        "ISO 27001 A.8.8 | NIS2 Art. 21(2)(e)",
+        "Generate CycloneDX SBOM and score CVEs with 'aegis-open rbvm' (CVSS + EPSS + KEV).",
+    ),
+)
+
+
+def map_coverage_gaps_to_residual_risk(
+    *,
+    loaded_pillars: set[str],
+    blind_spots: list[str],
+    scope_label: str,
+    pillar_missing_hosts: dict[str, list[str]] | None = None,
+) -> list[ResidualRiskEntry]:
+    """Map telemetry coverage gaps & unprivileged blind spots to board-level residual risk entries."""
+    entries: list[ResidualRiskEntry] = []
+    cadence = "Quarterly (ISMS / Board Review)"
+
+    for pillar, risk_id, impact, title, mitre, iso_nis2, action in _PILLAR_RISK_CATALOG:
+        if pillar_missing_hosts is not None:
+            missing = pillar_missing_hosts.get(pillar) or []
+            if not missing:
+                continue
+            sample = ", ".join(missing[:4])
+            if len(missing) > 4:
+                sample += f" (+{len(missing) - 4} more)"
+            scope = f"{len(missing)} host(s): {sample}"
+        else:
+            if pillar in loaded_pillars:
+                continue
+            scope = scope_label
+        entries.append(
+            ResidualRiskEntry(
+                risk_id=risk_id,
+                impact=impact,
+                gap_source=f"Missing Data Source ({pillar})",
+                residual_risk_entry=title,
+                mitre_exposure=mitre,
+                iso_nis2=iso_nis2,
+                review_cadence=cadence,
+                closure_action=action,
+                affected_scope=scope,
+            )
+        )
+
+    blind_buckets: dict[str, list[str]] = {}
+    for bs in blind_spots:
+        low = bs.lower()
+        if any(k in low for k in ("event log", "1102", "104", "auditd", "syslog", "anti-forensic", "antifor")):
+            bkey = "LOG"
+        elif any(k in low for k in ("memory", "openprocess", "ppl", "sip", "kernel", "ptrace", "rwx", "wmi")):
+            bkey = "MEM"
+        elif any(k in low for k in ("bitlocker", "filevault", "screensaver", "firewall", "ssh", "audit:")):
+            bkey = "CFG"
+        else:
+            bkey = "GEN"
+        blind_buckets.setdefault(bkey, []).append(bs)
+
+    blind_meta = {
+        "LOG": (
+            "RISK-BLIND-LOG",
+            "HIGH",
+            "Unmonitored Audit Log Clearing & Anti-Forensics",
+            "T1070.001 / T1070.002",
+            "ISO 27001 A.8.15 | NIS2 Art. 21(2)(b)",
+            "Run scheduled elevated collection (Admin/root) and forward logs to an immutable SIEM.",
+        ),
+        "MEM": (
+            "RISK-BLIND-MEM",
+            "MEDIUM",
+            "Kernel / Protected-Process (PPL/SIP) Memory Visibility Gap",
+            "T1055 / T1014",
+            "ISO 27001 A.8.7 | NIS2 Art. 21(2)(a)",
+            "Pair user-space inspection with OS-native kernel defenses (Defender+ASR / SELinux / SIP) and review quarterly.",
+        ),
+        "CFG": (
+            "RISK-BLIND-CFG",
+            "MEDIUM",
+            "Unverified Endpoint Hardening Control (Unprivileged Read)",
+            "T1021 / T1005",
+            "ISO 27001 A.8.9 / A.8.24 | NIS2 Art. 21(2)(h)",
+            "Re-run 'aegis-open audit' with Administrator/root privileges or attach MDM/GPO attestation.",
+        ),
+        "GEN": (
+            "RISK-BLIND-GEN",
+            "MEDIUM",
+            "Partial Sensor / Telemetry Coverage Gap",
+            "TA0005",
+            "ISO 27001 A.8.15 | NIS2 Art. 21(2)(b)",
+            "Validate sensor privileges and record formal residual risk acceptance in quarterly ISMS review.",
+        ),
+    }
+
+    for bkey, items in sorted(blind_buckets.items()):
+        risk_id, impact, title, mitre, iso_nis2, action = blind_meta[bkey]
+        preview = items[0][:90] + ("..." if len(items[0]) > 90 else "")
+        scope = f"{len(items)} blind spot(s) — e.g. {preview}"
+        entries.append(
+            ResidualRiskEntry(
+                risk_id=risk_id,
+                impact=impact,
+                gap_source="Unprivileged / OS Blind Spot",
+                residual_risk_entry=title,
+                mitre_exposure=mitre,
+                iso_nis2=iso_nis2,
+                review_cadence=cadence,
+                closure_action=action,
+                affected_scope=scope,
+            )
+        )
+
+    impact_rank = {"HIGH": 0, "MEDIUM": 1}
+    entries.sort(key=lambda r: (impact_rank.get(r.impact, 9), r.risk_id))
+    return entries
+
+
+@dataclass(frozen=True)
 class GRCDossier:
     dossier_id: str
     timestamp_utc: str
@@ -82,12 +265,14 @@ class GRCDossier:
     magma_layers: list[MaGMaLayerRow]
     roadmap: list[RoadmapAction]
     pivot_edges: list[dict[str, str]]
+    residual_risk_register: list[ResidualRiskEntry]
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
         data["compliance_domains"] = [d.to_dict() for d in self.compliance_domains]
         data["magma_layers"] = [m.to_dict() for m in self.magma_layers]
         data["roadmap"] = [r.to_dict() for r in self.roadmap]
+        data["residual_risk_register"] = [r.to_dict() for r in self.residual_risk_register]
         return data
 
 
@@ -500,6 +685,12 @@ def build_grc_dossier(
             )
         )
 
+    residual_risk_register = map_coverage_gaps_to_residual_risk(
+        loaded_pillars=set(pillars),
+        blind_spots=blind_spots,
+        scope_label=hostname,
+    )
+
     return GRCDossier(
         dossier_id=f"grc-{uuid.uuid4().hex[:10]}",
         timestamp_utc=datetime.now(timezone.utc).isoformat(),
@@ -521,6 +712,7 @@ def build_grc_dossier(
         magma_layers=magma_layers,
         roadmap=roadmap,
         pivot_edges=pivot_edges,
+        residual_risk_register=residual_risk_register,
     )
 
 
@@ -696,6 +888,24 @@ def render_dossier_html(dossier: GRCDossier) -> str:
     if not roadmap_rows:
         roadmap_rows.append("<tr><td colspan='6'>No open remediation actions recorded in current scope.</td></tr>")
 
+    residual_rows = []
+    for rr in dossier.residual_risk_register:
+        imp_bg = "#ea580c" if rr.impact == "HIGH" else "#ca8a04"
+        residual_rows.append(
+            "<tr>"
+            f"<td><code>{e(rr.risk_id)}</code></td>"
+            f"<td><span class='badge' style='background:{imp_bg}'>{e(rr.impact)}</span></td>"
+            f"<td><strong>{e(rr.residual_risk_entry)}</strong><div class='meta'>{e(rr.gap_source)} &middot; {e(rr.affected_scope)}</div></td>"
+            f"<td><code>{e(rr.mitre_exposure)}</code></td>"
+            f"<td><code>{e(rr.iso_nis2)}</code></td>"
+            f"<td>{e(rr.closure_action)}<div class='meta'>{e(rr.review_cadence)}</div></td>"
+            "</tr>"
+        )
+    if not residual_rows:
+        residual_rows.append(
+            "<tr><td colspan='6'>All 6 telemetry pillars ingested with 0 unprivileged blind spots in current review cycle.</td></tr>"
+        )
+
     blind_html = ""
     if dossier.blind_spots:
         items = "".join(f"<li><code>{e(b)}</code></li>" for b in dossier.blind_spots)
@@ -804,6 +1014,15 @@ def render_dossier_html(dossier: GRCDossier) -> str:
     </table>
   </section>
 
+  <section class="card">
+    <h2>Coverage Gaps &amp; Telemetry Blind Spots -&gt; Board Residual Risk Register</h2>
+    <p class="meta">Ties missing data sources and unprivileged blind spots directly to board-visible residual risk entries (recommended review cadence: quarterly ISMS &amp; detection-drift review).</p>
+    <table>
+      <thead><tr><th>Risk ID</th><th>Impact</th><th>Board Residual Risk Entry &amp; Gap</th><th>ATT&amp;CK Exposure</th><th>ISO / NIS2</th><th>Quarterly Closure Action</th></tr></thead>
+      <tbody>{"".join(residual_rows)}</tbody>
+    </table>
+  </section>
+
   {blind_html}
 
   <footer>
@@ -842,6 +1061,12 @@ def render_dossier_terminal(dossier: GRCDossier) -> str:
         lines.append(f"  * ({r.horizon} | {r.priority}) {r.title}")
         lines.append(f"      Action  : {r.action}")
         lines.append(f"      Mapping : {r.mapping}")
+
+    if dossier.residual_risk_register:
+        lines.append(f"\n[COVERAGE GAPS -> BOARD RESIDUAL RISK REGISTER] ({len(dossier.residual_risk_register)} entry/entries)")
+        for rr in dossier.residual_risk_register[:6]:
+            lines.append(f"  ~ [{rr.risk_id} | {rr.impact}] {rr.residual_risk_entry} ({rr.gap_source})")
+            lines.append(f"      ATT&CK  : {rr.mitre_exposure} | {rr.iso_nis2} | {rr.review_cadence}")
 
     if dossier.blind_spots:
         lines.append(f"\n[BLIND SPOTS / UNPRIVILEGED] ({len(dossier.blind_spots)})")
@@ -891,6 +1116,20 @@ def render_dossier_markdown(dossier: GRCDossier) -> str:
     )
     for r in dossier.roadmap:
         lines.append(f"| `{r.horizon}` | **{r.priority}** | `{r.source}` | {r.title} | {r.action} |")
+
+    if dossier.residual_risk_register:
+        lines.extend(
+            [
+                "",
+                "## Coverage Gaps & Blind Spots -> Board Residual Risk Register",
+                "| Risk ID | Impact | Residual Risk Entry | Gap Source | ATT&CK Exposure | ISO / NIS2 | Quarterly Closure Action |",
+                "|---|---|---|---|---|---|---|",
+            ]
+        )
+        for rr in dossier.residual_risk_register:
+            lines.append(
+                f"| `{rr.risk_id}` | **{rr.impact}** | {rr.residual_risk_entry} | {rr.gap_source} | `{rr.mitre_exposure}` | `{rr.iso_nis2}` | {rr.closure_action} |"
+            )
 
     if dossier.blind_spots:
         lines.extend(["", "## Blind Spots / Unprivileged Checks"])
