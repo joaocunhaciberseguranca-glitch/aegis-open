@@ -44,12 +44,12 @@ class TestCollectors(unittest.TestCase):
     def test_collector_degrades_gracefully_on_subprocess_timeout(self) -> None:
         with patch("aegis_open.collectors.subprocess.run", side_effect=subprocess.TimeoutExpired("cmd", 8)):
             snap = collect_local_snapshot()
-            self.assertIn(snap.os_family, {"windows", "linux"})
+            self.assertIn(snap.os_family, {"windows", "linux", "macos"})
             self.assertIsInstance(snap.checks, dict)
 
     def test_live_local_snapshot_smoke(self) -> None:
         snap = collect_local_snapshot()
-        self.assertIn(snap.os_family, {"windows", "linux"})
+        self.assertIn(snap.os_family, {"windows", "linux", "macos"})
         self.assertTrue(len(snap.hostname_label) > 0)
         self.assertIsInstance(snap.checks, dict)
 
