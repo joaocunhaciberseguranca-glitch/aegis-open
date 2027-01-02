@@ -1,6 +1,7 @@
-# `aegis-open` — Lightweight, Offline-First Security Auditor, RBVM, Anti-Ransomware FIM 2.0, Memory Hunter, Behavioral NDR, DFIR Triage, Dwell-Time Sentinel, AI-Guard, Fleet GRC Dossier & Defensive MCP (`v1.2.0`)
+# `aegis-open` — Lightweight, Offline-First Security Auditor, RBVM, Anti-Ransomware FIM 2.0, Memory Hunter, Behavioral NDR, DFIR Triage, Dwell-Time Sentinel, AI-Guard, Fleet GRC Dossier & Defensive MCP (`v1.2.1`)
 
 [![PyPI version](https://img.shields.io/pypi/v/aegis-open.svg)](https://pypi.org/project/aegis-open/)
+[![Homebrew Tap](https://img.shields.io/badge/Homebrew-brew%20install-f59e0b.svg)](https://github.com/joaocunhaciberseguranca-glitch/homebrew-aegis)
 [![Live Interactive Demos](https://img.shields.io/badge/Live%20Demos-GitHub%20Pages-0284c7.svg)](https://joaocunhaciberseguranca-glitch.github.io/aegis-open/)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/19088/badge)](https://www.bestpractices.dev/projects/19088)
 [![CI](https://github.com/joaocunhaciberseguranca-glitch/aegis-open/actions/workflows/ci.yml/badge.svg)](https://github.com/joaocunhaciberseguranca-glitch/aegis-open/actions/workflows/ci.yml)
@@ -22,26 +23,30 @@
 
 ## Quick Start (Python 3.9+, Zero External Dependencies)
 
-### Install in 10 Seconds (PyPI, `pipx`, or GHCR Container)
+### Install in 10 Seconds (PyPI, Homebrew Tap, `pipx`, or GHCR Container)
 ```bash
-# Option A: Linux (Ubuntu 24.04 / Debian 12+ / Kali / Fedora — PEP 668 clean)
+# Option A: macOS / Linux (Official Homebrew Tap)
+brew install joaocunhaciberseguranca-glitch/aegis/aegis-open
+aegis-open audit
+
+# Option B: Linux (Ubuntu 24.04 / Debian 12+ / Kali / Fedora — PEP 668 clean)
 pipx install aegis-open
 aegis-open audit
 
-# Option B: Windows 10/11 (PowerShell)
+# Option C: Windows 10/11 (PowerShell)
 pip install aegis-open
 aegis-open audit
 
-# Option C: macOS (works out-of-the-box on stock Apple Python 3.9.6!)
+# Option D: macOS without Homebrew (works out-of-the-box on stock Apple Python 3.9.6!)
 python3 -m pip install --user aegis-open
 export PATH="$HOME/Library/Python/3.9/bin:$PATH"
 aegis-open audit
 
-# Option D: Hardened non-root container (SLSA Sigstore attested)
-docker run --rm ghcr.io/joaocunhaciberseguranca-glitch/aegis-open:latest --help
+# Option E: Hardened non-root container (SLSA Sigstore attested)
+docker run --rm ghcr.io/joaocunhaciberseguranca-glitch/aegis-open:v1.2.1 --help
 ```
 
-### New in `v1.2.0`: Anti-Ransomware FIM 2.0, Dwell-Time Sentinel, AI-Guard & Multi-Host Fleet Dossier
+### New in `v1.2.0`–`v1.2.1`: Anti-Ransomware FIM 2.0, Dwell-Time Sentinel, AI-Guard, Fleet Dossier & Board Residual Risk Register
 ```bash
 # 1. Personal / Enterprise Continuous Anti-Ransomware FIM 2.0 (Magic-Byte Header Integrity + 4KB Entropy + Native Offline --notify)
 aegis-open fim init --name docs-guard --paths ~/Documents --create-canaries

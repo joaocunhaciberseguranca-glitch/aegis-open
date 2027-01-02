@@ -152,13 +152,14 @@
 <body>
 <nav>
   <div class="wrap nav-inner">
-    <div class="brand"><span class="brand-dot"></span> aegis-open <span style="font-weight:400;color:#64748b;font-size:13px;">v1.2.0</span></div>
+    <div class="brand"><span class="brand-dot"></span> aegis-open <span style="font-weight:400;color:#64748b;font-size:13px;">v1.2.1</span></div>
     <div class="nav-links">
       <a href="#demos">Live Demos</a>
       <a href="#benchmarks">3-OS Benchmarks</a>
       <a href="#anti-caas">Anti-CaaS Defense</a>
       <a href="#ecosystem">Aegis Ecosystem (5/5 OpenSSF)</a>
       <a href="https://pypi.org/project/aegis-open/">PyPI</a>
+      <a href="https://github.com/joaocunhaciberseguranca-glitch/homebrew-aegis">Homebrew</a>
       <a href="https://github.com/joaocunhaciberseguranca-glitch/aegis-open">GitHub</a>
     </div>
   </div>
@@ -198,14 +199,14 @@ aegis-open audit</pre>
 aegis-open audit</pre>
       </div>
       <div class="code-card">
-        <div class="os-lbl">macOS (Stock Apple Python 3.9.6!)</div>
-        <pre>python3 -m pip install --user aegis-open
-~/Library/Python/3.9/bin/aegis-open audit</pre>
+        <div class="os-lbl">macOS (Homebrew Tap or Stock Python 3.9.6!)</div>
+        <pre>brew install joaocunhaciberseguranca-glitch/aegis/aegis-open
+# or stock macOS: python3 -m pip install --user aegis-open</pre>
       </div>
       <div class="code-card">
         <div class="os-lbl">GHCR Non-Root Container (SLSA)</div>
         <pre>docker run --rm -v "$PWD:/work" \
-  ghcr.io/joaocunhaciberseguranca-glitch/aegis-open:v1.2.0 code-audit --path /work</pre>
+  ghcr.io/joaocunhaciberseguranca-glitch/aegis-open:v1.2.1 code-audit --path /work</pre>
       </div>
     </div>
   </section>
@@ -222,7 +223,7 @@ aegis-open audit</pre>
           <p>
             Consolidates real Windows 11, Ubuntu 24.04 Linux, and macOS endpoints into a single board-ready report
             with an inline SVG resilience posture chart, consolidated ISO/IEC 27001 &amp; NIS2 matrix, deduplicated
-            fleet remediation roadmap, and explicit blind-spot disclosure.
+            fleet remediation roadmap, and Coverage Gaps &rarr; Board Residual Risk Register mapping.
           </p>
           <div class="demo-tags">
             <span class="tag">Windows 92/100</span>
