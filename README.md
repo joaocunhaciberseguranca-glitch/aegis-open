@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/joaocunhaciberseguranca-glitch/aegis-open/main/docs/assets/aegis-logo.jpg" alt="Aegis Open-Source Cyber Defense Suite Emblem" width="128" style="border-radius: 18px;" />
+</p>
+
 # `aegis-open` — Lightweight, Offline-First Security Auditor, RBVM, Anti-Ransomware FIM 2.0, Memory Hunter, Behavioral NDR, DFIR Triage, Dwell-Time Sentinel, AI-Guard, Fleet GRC Dossier & Defensive MCP (`v1.2.1`)
 
 [![PyPI version](https://img.shields.io/pypi/v/aegis-open.svg)](https://pypi.org/project/aegis-open/)
