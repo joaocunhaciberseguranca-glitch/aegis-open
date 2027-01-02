@@ -170,13 +170,11 @@ def _snapshot_ssh_authorized_keys(extra_paths: list[Path] | None = None) -> list
         candidates.extend(extra_paths)
     else:
         candidates.append(Path.home() / ".ssh" / "authorized_keys")
-        root_ak = Path("/root/.ssh/authorized_keys")
-        if root_ak.is_file():
-            candidates.append(root_ak)
+        candidates.append(Path("/root/.ssh/authorized_keys"))
     for ak in candidates:
-        if not ak.is_file():
-            continue
         try:
+            if not ak.is_file():
+                continue
             for line in ak.read_text(encoding="utf-8", errors="ignore").splitlines():
                 s = line.strip()
                 if not s or s.startswith("#"):
